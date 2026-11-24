@@ -1,0 +1,86 @@
+// StakeKit keeper: harvests every StakeKit splitter that has fees waiting (claims them from Pons, Ripples or FOBO, splits,
+// streams the stakers' share, pays the creator) and collects each vault's builder share. Both calls are permissionless:
+// anyone can run this, and a keeper only pays gas. Needs Node 18+ and Foundry's `cast` (it signs with cast).
+//
+//   STAKEKIT_KEY_FILE=~/keeper.json node keeper/keeper.mjs        (the file holds {"privateKey": "0x…"})
+//
+// Env: STAKEKIT_RPC (default Robinhood Chain), STAKEKIT_STATE (last-run times), STAKEKIT_LOG, HARVEST_EVERY_H (6),
+// BUILDER_EVERY_H (24), DRY=1 (read and log, send nothing). Every run is one pass; schedule it (cron every 30 min).
+import {execFileSync} from 'node:child_process';
+import {readFileSync, writeFileSync, appendFileSync, existsSync} from 'node:fs';
+import {homedir} from 'node:os';
+
+const RPC = process.env.STAKEKIT_RPC || 'https://rpc.mainnet.chain.robinhood.com';
+const FACTORIES = [['v1', '0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5'], ['v2', '0xd703c119466f217baba49812a7b042044a12f548']];
+const STATE = process.env.STAKEKIT_STATE || `${homedir()}/.stakekit-keeper.json`;
+const LOG = process.env.STAKEKIT_LOG || `${homedir()}/.stakekit-keeper.log`;
+const HARVEST_MS = Number(process.env.HARVEST_EVERY_H || 6) * 3600e3, BUILDER_MS = Number(process.env.BUILDER_EVERY_H || 24) * 3600e3;
+const DRY = process.env.DRY === '1';
+const FOBO_HOOK = '0x0af57f62982d03066ef917acad87f771c06528ec';
+const log = m => { const line = `${new Date().toISOString()} ${m}`; console.log(line); appendFileSync(LOG, line + '\n'); };
+
+let id = 0;
+async function eth(method, params) {
+  const r = await (await fetch(RPC, {method: 'POST', headers: {'content-type': 'application/json', 'user-agent': 'stakekit-keeper'}, body: JSON.stringify({jsonrpc: '2.0', id: ++id, method, params})})).json();
+  if (r.error) throw Error(`${method}: ${r.error.message}`);
+  return r.result;
+}
+const call = (to, data) => eth('eth_call', [{to, data}, 'latest']);
+const words = h => (h || '0x').slice(2).match(/.{64}/g)?.map(w => BigInt('0x' + w)) || [];
+const addr = w => '0x' + w.toString(16).padStart(40, '0').slice(-40);
+const pad = n => BigInt(n).toString(16).padStart(64, '0'), padA = a => a.toLowerCase().slice(2).padStart(64, '0');
+const keccak = hex => execFileSync('cast', ['keccak', hex], {encoding: 'utf8'}).trim();
+
+async function splitters() {
+  const out = [];
+  for (const [ver, f] of FACTORIES) {
+    const n = Number(words(await call(f, '0x699cbd85'))[0] ?? 0n); // splitterCount()
+    for (let i = 0; i < n; i++) out.push({ver, splitter: addr(words(await call(f, '0x48807bbb' + pad(i)))[0])}); // splitters(i)
+  }
+  return out;
+}
+
+// Anything waiting: fees already at the splitter, at Pons's escrow or a Ripples hook (pending()), or a FOBO pool's balance.
+async function waiting(s) {
+  const p = words(await call(s.splitter, '0xe20ccec3')); // pending()
+  let total = p.reduce((a, b) => a + b, 0n);
+  if (s.ver === 'v2' && Number(words(await call(s.splitter, '0x03eadcfc'))[0]) === 3) { // adapter() == FOBO
+    const k = words(await call(s.splitter, '0xc003a567')); // foboKey()
+    const key = '0x' + padA(addr(k[0])) + padA(addr(k[1])) + pad(k[2]) + pad(k[3]) + padA(addr(k[4]));
+    total += words(await call(FOBO_HOOK, '0xb5217bb4' + keccak(key).slice(2)))[13] ?? 0n; // pools(id).creatorOwed
+  }
+  return total;
+}
+
+function send(key, to, sig) {
+  if (DRY) return 'dry-run';
+  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--private-key', key, to, sig], {encoding: 'utf8'});
+  if (!/status\s+1/.test(out)) throw Error(`${sig} on ${to} did not succeed`);
+  return out.split('\n').find(l => l.startsWith('transactionHash'))?.split(/\s+/)[1];
+}
+
+const keyFile = process.env.STAKEKIT_KEY_FILE;
+if (!DRY && !keyFile) { console.error('Set STAKEKIT_KEY_FILE (or DRY=1).'); process.exit(1); }
+const key = DRY ? null : JSON.parse(readFileSync(keyFile.replace(/^~/, homedir()), 'utf8')).privateKey;
+const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {};
+const now = Date.now();
+let acted = 0;
+try {
+  const list = await splitters();
+  for (const s of list) {
+    const vault = addr(words(await call(s.splitter, '0xfbfa77cf'))[0]); // vault()
+    const h = state[s.splitter] || {};
+    if (now - (h.harvest || 0) >= HARVEST_MS && (await waiting(s)) > 0n) {
+      log(`harvest ${s.ver} ${s.splitter} ${send(key, s.splitter, 'harvest()')}`);
+      h.harvest = now; acted++;
+    }
+    const b = words(await call(vault, '0x82a981ee')); // builderPending()
+    if (now - (h.builder || 0) >= BUILDER_MS && (b[0] > 0n || b[1] > 0n)) {
+      try { log(`claimBuilder ${vault} ${send(key, vault, 'claimBuilder()')}`); h.builder = now; acted++; }
+      catch (e) { log(`claimBuilder ${vault} skipped: ${e.message.split('\n')[0]}`); }
+    }
+    state[s.splitter] = h;
+  }
+  if (!acted) log(`idle: ${list.length} splitters`);
+  writeFileSync(STATE, JSON.stringify(state));
+} catch (e) { log(`error: ${e.message.split('\n')[0]}`); process.exitCode = 1; }

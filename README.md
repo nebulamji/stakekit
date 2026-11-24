@@ -67,6 +67,19 @@ The vault's builder share is 10% of what the vault receives. It's taken by QHook
   6. The builder share pays 0.497 USDG.
   7. The creator can't take the stream back.
 
+## Run a keeper
+
+`harvest()` and `claimBuilder()` are permissionless, so anyone can keep a coin's stream flowing. `keeper/keeper.mjs` makes one pass over every splitter on both factories:
+- it harvests any splitter that has fees waiting at the splitter, Pons's escrow, a Ripples hook or a FOBO pool;
+- it collects each vault's builder share.
+
+```
+STAKEKIT_KEY_FILE=~/keeper.json node keeper/keeper.mjs     # {"privateKey": "0x…"}; DRY=1 to read only
+*/30 * * * * STAKEKIT_KEY_FILE=… node /path/to/stakekit/keeper/keeper.mjs
+```
+
+It needs Node 18+ and Foundry's `cast`. Settings: `STAKEKIT_RPC`, `HARVEST_EVERY_H` (6), `BUILDER_EVERY_H` (24). New Jazz City runs one, and gas on Robinhood Chain is a fraction of a cent per call.
+
 ## For agents
 
 The open MCP at `njc-tx-explain.departmentofjazz.workers.dev/mcp` prepares every transaction above, unsigned, for the wallet that signs it.
