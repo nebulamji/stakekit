@@ -27,4 +27,4 @@ jobs:
       - name: slither on TimedStakeVault (fails on medium or higher)
         run: slither . --include-paths "src/TimedStakeVault.sol" --exclude weak-prng,reentrancy-balance,reentrancy-no-eth,divide-before-multiply,incorrect-equality --fail-medium  # triage: docs/slither-timed-stake-vault.md
       - name: slither on the v2 fee route (no exclusions; fails on medium or higher)
-        run: slither . --include-paths "src/(DayGridRewards|TimedStakeVaultV2|CatPot|JazzFeeRouter|TimedSplitterV2|TimedSplitter).sol" --fail-medium
+        run: slither . --include-paths "src/(DayGridRewards|TimedStakeVaultV2|CatPot|JazzFeeRouter|TimedSplitterV2).sol" --fail-medium

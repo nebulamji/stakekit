@@ -264,7 +264,7 @@ contract CatPotTest is RouteBase {
         assertEq(act, (_today() + 2) * DAY);
     }
 
-    function test_claimingBeforeASaleKeepsTheYieldWithTheCat() public {
+    function test_claimingBeforeASaleKeepsTheShareWithTheCat() public {
         cats.mint(alice, 7);
         vm.prank(alice);
         pot.register(7);
@@ -273,7 +273,7 @@ contract CatPotTest is RouteBase {
         _toDay(pot.nextEpochDay() + 7);
         uint256 got = _claimCat(7); // anyone can claim; the USDG sits in the Cat's wallet
         cats.move(7, bobby);
-        assertEq(usdg.balanceOf(pot.walletOf(7)), got, "the buyer gets the Cat with what it earned");
+        assertEq(usdg.balanceOf(pot.walletOf(7)), got, "the buyer gets the Cat with what it received");
     }
 
     function test_relatedOwnerForfeitsThroughForfeit() public {

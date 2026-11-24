@@ -178,9 +178,9 @@ contract JazzFeeRouter {
     function _route(address asset, uint256 amount) private {
         if (amount == 0) return;
         received[asset] += amount;
-        uint256 c;
-        uint256 o;
-        uint256 q;
+        uint256 c = 0;
+        uint256 o = 0;
+        uint256 q = 0;
         if (asset == quote) {
             c = amount * CATPOT_BPS / BPS;
             o = amount * OPERATOR_BPS / BPS;
@@ -203,23 +203,35 @@ contract JazzFeeRouter {
             if (sink == address(0)) { // the sink was cleared: what it was owed goes to stakers (delivered below)
                 operatorOwed[asset] = 0;
                 stakersOwed[asset] += o;
-            } else if (_call(asset, abi.encodeWithSignature("transfer(address,uint256)", sink, o))) {
-                operatorOwed[asset] = 0;
-                toOperator[asset] += o;
-                emit Delivered(asset, sink, o);
+            } else {
+                operatorOwed[asset] = 0; // cleared before the transfer, restored if it fails
+                if (_call(asset, abi.encodeWithSignature("transfer(address,uint256)", sink, o))) {
+                    toOperator[asset] += o;
+                    emit Delivered(asset, sink, o);
+                } else {
+                    operatorOwed[asset] = o;
+                }
             }
         }
         uint256 s = stakersOwed[asset];
-        if (s != 0 && _fund(stakers, asset, i, s)) {
+        if (s != 0) {
             stakersOwed[asset] = 0;
-            toStakers[asset] += s;
-            emit Delivered(asset, address(stakers), s);
+            if (_fund(stakers, asset, i, s)) {
+                toStakers[asset] += s;
+                emit Delivered(asset, address(stakers), s);
+            } else {
+                stakersOwed[asset] = s;
+            }
         }
         uint256 c = catPotOwed[asset];
-        if (c != 0 && _fund(catPot, asset, i, c)) {
+        if (c != 0) {
             catPotOwed[asset] = 0;
-            toCatPot[asset] += c;
-            emit Delivered(asset, address(catPot), c);
+            if (_fund(catPot, asset, i, c)) {
+                toCatPot[asset] += c;
+                emit Delivered(asset, address(catPot), c);
+            } else {
+                catPotOwed[asset] = c;
+            }
         }
     }
 
@@ -236,10 +248,12 @@ contract JazzFeeRouter {
         address to = qhooks;
         uint256 amount = qhooksOwed[asset];
         if (to == address(0) || amount == 0) return;
+        qhooksOwed[asset] = 0;
         if (_call(asset, abi.encodeWithSignature("transfer(address,uint256)", to, amount))) {
-            qhooksOwed[asset] = 0;
             toQhooks[asset] += amount;
             emit Delivered(asset, to, amount);
+        } else {
+            qhooksOwed[asset] = amount;
         }
     }
 

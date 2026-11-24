@@ -22,13 +22,14 @@ interface IStakersC {
 }
 
 /// @title CatPot
-/// @notice The JazzCats' share of $JAZZ's creator fees. A Cat's owner registers the Cat; from the start of the day after
-/// next it earns an equal share per Cat, plus 10% for each full week registered, up to 2x after ten weeks (accounting:
-/// DayGridRewards; funding streams over the next 7-day epoch). Earnings are paid into the Cat's own ERC-6551 wallet, so
-/// what a Cat has earned travels with it. Anyone can trigger a claim.
+/// @notice The JazzCats' part of $JAZZ's creator fees, shared as fees arrive (nothing is promised). A Cat's owner
+/// registers the Cat; from the start of the day after next it receives an equal share per Cat of what arrives, plus 10%
+/// for each full week registered, up to 2x after ten weeks (accounting: DayGridRewards; what arrives in one 7-day epoch
+/// is shared over the next). A Cat's share is paid into its own ERC-6551 wallet, so what it has received travels with
+/// it. Anyone can trigger a claim.
 ///
 /// A registration belongs to the owner who made it. If the Cat changes hands, or its owner turns out to be one of the
-/// related parties named at deployment (directly, or through a chain of ERC-6551 wallets), its unclaimed earnings are
+/// related parties named at deployment (directly, or through a chain of ERC-6551 wallets), its unclaimed share is
 /// forfeited to $JAZZ stakers (TimedStakeVault members) and the new owner must register again, starting from day one.
 /// Related parties cannot register at all. The block covers the wallets named here (and wallets nested under them), not
 /// a related party who moves a Cat to a fresh wallet; nothing in this contract can tell those apart.
@@ -149,12 +150,12 @@ contract CatPot is DayGridRewards {
         for (uint256 depth; depth <= MAX_NESTING; ++depth) {
             if (isRelated[a]) return true;
             if (a.code.length == 0) return false; // a plain wallet at the top
-            (bool ok, bytes memory d) = a.staticcall{gas: READ_GAS}(abi.encodeWithSignature("token()"));
-            if (!ok || d.length < 96) return false; // a contract that is not a token-bound account
+            (bool ok, bytes memory d) = _read(a, abi.encodeWithSignature("token()"), 96);
+            if (!ok) return false; // a contract that is not a token-bound account
             (uint256 chainId, address tokenContract, uint256 tokenId) = abi.decode(d, (uint256, address, uint256));
             if (chainId != block.chainid || tokenContract.code.length == 0) return false; // bound to a token elsewhere
-            (ok, d) = tokenContract.staticcall{gas: READ_GAS}(abi.encodeWithSignature("ownerOf(uint256)", tokenId));
-            if (!ok || d.length < 32) return true; // cannot tell who holds the token above it
+            (ok, d) = _read(tokenContract, abi.encodeWithSignature("ownerOf(uint256)", tokenId), 32);
+            if (!ok) return true; // cannot tell who holds the token above it
             a = abi.decode(d, (address));
         }
         return true; // nested deeper than MAX_NESTING
@@ -176,6 +177,16 @@ contract CatPot is DayGridRewards {
     }
 
     // ---------------------------------------------------------------- internals
+
+    /// A view call with capped gas that copies at most `size` bytes back, so a contract cannot answer with a return bomb.
+    function _read(address target, bytes memory data, uint256 size) private view returns (bool ok, bytes memory out) {
+        out = new bytes(size);
+        uint256 gasCap = READ_GAS;
+        assembly {
+            ok := staticcall(gasCap, target, add(data, 32), mload(data), add(out, 32), size)
+            if lt(returndatasize(), size) { ok := 0 }
+        }
+    }
 
     function _stillTheirs(uint256 catId, address owner) private view returns (bool) {
         (bool ok, bytes memory d) = address(cats).staticcall(abi.encodeWithSignature("ownerOf(uint256)", catId));

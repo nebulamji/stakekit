@@ -8,21 +8,21 @@ interface IERC20V {
 }
 
 /// @title TimedStakeVaultV2
-/// @notice Long-term staking for a coin, funded by its fee router (and anyone, through `fund`). Members stake the coin
-/// here; rewards in the coin (currency 0) or its quote token (currency 1) are shared out under these rules (accounting:
-/// DayGridRewards):
+/// @notice Long-term staking for a coin. Members stake the coin here, and the coin's fee router (or anyone, through
+/// `fund`) shares fees with them as they arrive, in the coin (currency 0) or its quote token (currency 1). Nothing is
+/// promised: members share whatever arrives, under these rules (accounting: DayGridRewards):
 ///   - Funding cycle: rewards that arrive during one 7-day epoch are streamed evenly across the next epoch, so nobody can
 ///     stake just before a payout.
 ///   - Activation: a deposit made on day d earns from the start of day d+2, so at least 24 hours after it arrives.
 ///   - Weight: amount x lock multiplier x seniority. Locks run from activation: 0, 30, 90, 180, 365 or 730 days, worth 1x,
 ///     1.25x, 1.75x, 2.5x, 4x or 5x. Seniority adds 5% of the base for each full 30 days earning, up to +100% after 20
-///     months. Rewards accrue per unit of weight per second, so a position earns in proportion to its weight and the time
-///     it is eligible.
+///     months. Fees are shared per unit of weight per second, so a position's share follows its weight and the time it
+///     is eligible.
 ///   - Extend: a position's lock can only grow. The higher multiplier counts from the next day; seniority keeps running.
-///   - Unstake: once the lock has ended, `requestUnstake` stops the position earning at once. The coin can be withdrawn
-///     7 days later. Rewards earned before the request stay claimable.
-/// The coin staked here is held here, apart from rewards. No owner, no upgrade, no fee and no way to move a member's coin
-/// or rewards except to that member.
+///   - Unstake: once the lock has ended, `requestUnstake` takes the position out of the sharing at once. The coin can be
+///     withdrawn 7 days later. Its share up to the request stays claimable.
+/// The coin staked here is held here, apart from shared fees. No owner, no upgrade, no fee and no way to move a member's
+/// coin or share except to that member.
 contract TimedStakeVaultV2 is DayGridRewards {
     uint256 public constant COOLDOWN = 7 days;
 
@@ -213,8 +213,8 @@ contract TimedStakeVaultV2 is DayGridRewards {
     // ---------------------------------------------------------------- transfers
 
     function _payOwed(uint256 id) private {
-        uint256 c;
-        uint256 q;
+        uint256 c = 0;
+        uint256 q = 0;
         uint256[] storage slots = _slotsOf[id];
         for (uint256 j; j < slots.length; ++j) {
             (uint256 a0, uint256 a1) = _takeOwed(slots[j]);

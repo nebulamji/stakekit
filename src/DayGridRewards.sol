@@ -220,7 +220,9 @@ abstract contract DayGridRewards {
         for (uint256 i; i < 2; ++i) {
             uint256 r = queued[i] * E18 / (EPOCH_DAYS * DAY);
             rate[i] = r;
-            queued[i] -= r * (EPOCH_DAYS * DAY) / E18; // rounding dust stays queued
+            // What the epoch streams, rounded up, comes off the queue: the stream can never pay out more than it took.
+            // (r * EPOCH <= queued * 1e18, so this never exceeds the queue.)
+            queued[i] -= (r * (EPOCH_DAYS * DAY) + E18 - 1) / E18;
         }
         emit EpochStarted(day, rate[0], rate[1]);
     }
