@@ -18,8 +18,9 @@ jobs:
         with:
           submodules: recursive
       - uses: foundry-rs/foundry-toolchain@v1
-      - uses: crytic/slither-action@v0.4.0
+      - uses: actions/setup-python@v5
         with:
-          target: src/TimedStakeVault.sol
-          slither-args: --filter-paths "lib|vendor" --exclude-dependencies
-          fail-on: medium
+          python-version: "3.12"
+      - run: pip install slither-analyzer
+      - name: slither on TimedStakeVault (fails on medium or higher)
+        run: slither . --include-paths "src/TimedStakeVault.sol" --filter-paths "lib/|src/vendor/|test/" --fail-on medium
