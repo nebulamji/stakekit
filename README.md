@@ -1,11 +1,13 @@
 # StakeKit: staking for any coin
 
-Holders stake your coin and earn a fixed share of its creator fees, streamed to them over a day. It works on Pons, Ripples and FOBO, for coins paired with native ETH or with an ERC-20. Setup is two transactions, and nobody can lower the holders' share afterwards.
+> **Status (2026-11-24):** New Jazz City's tools (the `stake_kit_*` MCP tools) are not preparing new setups or new stakes for now. Status, harvest, unstake, claim and exit are always prepared. The contracts are permissionless and open source and work without these tools.
+
+Stakers of your coin receive a fixed share of its creator fees as they arrive, streamed to them over a day. Any amount depends entirely on trading, is never promised, and may be zero. It works on Pons, Ripples and FOBO, for coins paired with native ETH or with an ERC-20. Setup is two transactions, and nobody can lower the holders' share afterwards.
 
 Built on [QHooks' open staking module](https://qhooks.com/builders) (`QStakeModule`, MIT). That is the same reviewed contract QHooks launches use, deployed at the QHooks marketplace address scheme. StakeKit checks that module's creation-code hash when it deploys.
 
 **Live on Robinhood Chain (4663):**
-- **StakeKitV3** [`0xF13723d3Bd3455a8A0Bc240f23295564f858bA86`](https://robinhoodchain.blockscout.com/address/0xF13723d3Bd3455a8A0Bc240f23295564f858bA86): V2 plus the fee router [`0xA9Eb5e076910915Adf8F4121eBaA7C8EE0bA0298`](https://robinhoodchain.blockscout.com/address/0xA9Eb5e076910915Adf8F4121eBaA7C8EE0bA0298). The vault's builder share is split 70% New Jazz City, 20% the coin's bringer and 10% QHooks. Pass `bringer`: whoever integrates a coin earns 20% of its builder share for good, recorded when the coin's fee recipient signs the setup.
+- **StakeKitV3** [`0xF13723d3Bd3455a8A0Bc240f23295564f858bA86`](https://robinhoodchain.blockscout.com/address/0xF13723d3Bd3455a8A0Bc240f23295564f858bA86): V2 plus the fee router [`0xA9Eb5e076910915Adf8F4121eBaA7C8EE0bA0298`](https://robinhoodchain.blockscout.com/address/0xA9Eb5e076910915Adf8F4121eBaA7C8EE0bA0298). The vault's builder share is split 70% New Jazz City, 20% the coin's bringer and 10% QHooks. Pass `bringer`: whoever integrates a coin receives 20% of its builder share for good, recorded when the coin's fee recipient signs the setup.
 - **StakeKitV2** [`0xd703c119466f217baba49812a7b042044a12f548`](https://robinhoodchain.blockscout.com/address/0xd703c119466f217baba49812a7b042044a12f548): Pons, Ripples and FOBO, paired with ETH or an ERC-20.
 - **StakeKit v1** [`0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5`](https://robinhoodchain.blockscout.com/address/0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5): Pons coins paired with an ERC-20.
 
@@ -21,7 +23,7 @@ StakeKit v1, V2, V3 and the fee router are verified on Sourcify as partial match
 | Anything else | `0` / zero | fees paid to the splitter by transfer | set the splitter as the recipient |
 
 - **ETH pairs:** pass `quote = address(0)`. The vault pays in WETH. The splitter wraps the stakers' share, and the creator is paid in ETH.
-- **Already-earned fees:** on Pons and Ripples, fees earned before the move stay with the old recipient. FOBO moves the unclaimed balance along with the role, so claim first if you want to keep it.
+- **Already-earned fees:** on Pons and Ripples, fees credited before the move stay with the old recipient. FOBO moves the unclaimed balance along with the role, so claim first if you want to keep it.
 
 ## How it works
 
@@ -34,7 +36,7 @@ creator fees ──► StakeSplitter ──► HOLDER_BPS ──► QStakeModule
 - **V2: `StakeKitV2.create(coin, quote, holderBps, payee, adapter, target)`.** v1: `StakeKit.create(coin, quote, holderBps, payee, usePons)`. Each one deploys the coin's staking vault, if it doesn't exist yet, and a `StakeSplitter`. It returns `(splitter, vault)`.
 - **Point your coin's creator fees at the splitter.** On Pons, the current recipient calls `transferCreatorFeeRecipient(coin, splitter)` on the Pons factory `0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e`. On a launchpad that pays its recipient by transfer, just set the splitter as the recipient (`usePons = false`).
 - **`harvest()`** can be called by anyone. It claims the splitter's fees from the Pons escrow, sends `holderBps` of everything new to the vault, starts the vault's stream and pays the rest to the payee.
-- **Holders** call `stake(amount)`, `claim()`, `unstake(amount)` and `exit()` on the vault, at any time and with no lockup. Payouts stream over 24 hours, so staking around a payout earns almost nothing. Income that arrives while nobody is staked waits for stakers.
+- **Holders** call `stake(amount)`, `claim()`, `unstake(amount)` and `exit()` on the vault, at any time and with no lockup. Payouts stream over 24 hours, so staking around a payout receives almost nothing. Income that arrives while nobody is staked waits for stakers.
 
 ## What is fixed, and what isn't
 
@@ -56,7 +58,7 @@ The vault's builder share is 10% of what the vault receives. QHooks' module take
 
 - **V2:**
   - `forge test` runs 12 unit and fuzz tests on ETH and ERC-20 pairs for every adapter.
-  - `forge test --match-contract V2Fork --fork-url https://rpc.mainnet.chain.robinhood.com -vv` covers a real Pons ETH coin, Ripples ETH market and FOBO ETH coin. In each, the creator moves the fees to a splitter, fees accrue, and `harvest()` wraps the stakers' share to WETH and pays the creator in ETH. A staker earns the stream, and the builder share is paid.
+  - `forge test --match-contract V2Fork --fork-url https://rpc.mainnet.chain.robinhood.com -vv` covers a real Pons ETH coin, Ripples ETH market and FOBO ETH coin. In each, the creator moves the fees to a splitter, fees accrue, and `harvest()` wraps the stakers' share to WETH and pays the creator in ETH. A staker receives the stream, and the builder share is paid.
 
 **v1:**
 
@@ -66,7 +68,7 @@ The vault's builder share is 10% of what the vault receives. QHooks' module take
   2. An outside trader buys 500 USDG.
   3. Pons's sweep credits 16.57 USDG.
   4. `harvest()` splits it exactly: 4.97 to stakers, 11.60 to the creator.
-  5. A staker earns 4.475 USDG over the day.
+  5. A staker receives 4.475 USDG over the day.
   6. The builder share pays 0.497 USDG.
   7. The creator can't take the stream back.
 
