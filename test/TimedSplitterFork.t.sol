@@ -4,7 +4,13 @@ pragma solidity 0.8.26;
 import {Test} from "forge-std/Test.sol";
 import {TimedSplitter} from "../src/TimedSplitter.sol";
 import {TimedStakeVault} from "../src/TimedStakeVault.sol";
-import {V4Buyer, PoolKey, IERC20Like, IPonsEscrowLike, IPonsHook} from "./PonsFork.t.sol";
+import {IERC20Like, IPonsEscrowLike} from "./PonsFork.t.sol";
+
+interface IPonsCurve {
+    function buy(uint256 quoteIn, uint256 minOut, address recipient) external;
+    function creatorTaxBalance() external view returns (uint256);
+    function sweepFees(uint256) external;
+}
 
 interface IPonsAdmin {
     function setCreatorFeeRecipient(address token, address recipient) external;
@@ -21,7 +27,7 @@ contract TimedSplitterForkTest is Test {
     address constant FACTORY = 0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e;
     address constant PONS_OWNER = 0x263ed295dAFaE1d9AAdD6E56c4B6F9f38eE019Dd; // Pons's 2-of-3 Safe
     address constant ESCROW = 0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e;
-    address constant HOOK = 0xE5e702641Ea86F4ae6cC3cDaeD2B886f976Be044;
+    address constant CURVE = 0xEDc210Ba50AC7Ed9939646e98152898F1F865a6f; // $JAZZ's bonding curve (not graduated)
     address constant SWEEP = 0xa1018c1D9655292A2dE0F7dEa9a0F848EaA8cA83;
     address constant JAZZ = 0x1f243c6638a6BEcd787f326b240227687A3835Bc;
     address constant USDG = 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168;
@@ -43,16 +49,16 @@ contract TimedSplitterForkTest is Test {
         IPonsAdmin(FACTORY).executeCreatorFeeRecipientChange(JAZZ); // anyone, inside the window
         assertEq(_recipient(), address(s), "Pons pays $JAZZ's creator fees to the TimedSplitter");
 
-        // An outside trader buys $JAZZ; Pons sweeps the tax and credits the new recipient.
-        PoolKey memory key = PoolKey(JAZZ, USDG, 0, 200, HOOK);
-        bytes32 pool = keccak256(abi.encode(key));
-        V4Buyer trader = new V4Buyer();
-        deal(USDG, address(trader), 1_000e6);
-        trader.buy(key, USDG, 1_000e6);
-        assertGt(IPonsHook(HOOK).pendingCreatorTax(pool, JAZZ) + IPonsHook(HOOK).pendingCreatorTax(pool, USDG), 0, "the trade added creator tax");
+        // An outside trader buys $JAZZ on its curve; Pons's operator sweeps the creator tax to the new recipient's escrow.
+        address trader = makeAddr("trader");
+        deal(USDG, trader, 1_000e6);
+        vm.startPrank(trader);
+        IERC20Like(USDG).approve(CURVE, 1_000e6);
+        IPonsCurve(CURVE).buy(1_000e6, 0, trader);
+        vm.stopPrank();
+        assertGt(IPonsCurve(CURVE).creatorTaxBalance(), 0, "the trade added creator tax");
         vm.prank(SWEEP);
-        (bool swept,) = HOOK.call(abi.encodeWithSignature("sweepPoolFees(bytes32,uint256,uint256)", pool, uint256(1), uint256(0)));
-        assertTrue(swept, "sweep ran");
+        IPonsCurve(CURVE).sweepFees(0);
         uint256 credited = IPonsEscrowLike(ESCROW).balanceOfToken(address(s), USDG);
         assertGt(credited, 0, "the sweep credits the TimedSplitter");
 
