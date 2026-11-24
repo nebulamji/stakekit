@@ -1,10 +1,26 @@
 # StakeKit: staking for any coin
 
-Holders stake your coin and earn a fixed share of its creator fees, streamed to them over a day. It works for coins on launchpads that have no staking of their own. Setup is two transactions, and nobody can lower the holders' share afterwards.
+Holders stake your coin and earn a fixed share of its creator fees, streamed to them over a day. It works on Pons, Ripples and FOBO, for coins paired with native ETH or with an ERC-20. Setup is two transactions, and nobody can lower the holders' share afterwards.
 
 Built on [QHooks' open staking module](https://qhooks.com/builders) (`QStakeModule`, MIT). That is the same reviewed contract QHooks launches use, deployed at the QHooks marketplace address scheme. StakeKit checks that module's creation-code hash when it deploys.
 
-**Live on Robinhood Chain (4663):** StakeKit is [`0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5`](https://robinhoodchain.blockscout.com/address/0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5). Its source is verified on Sourcify (exact match).
+**Live on Robinhood Chain (4663):**
+- **StakeKitV2** [`0xd703c119466f217baba49812a7b042044a12f548`](https://robinhoodchain.blockscout.com/address/0xd703c119466f217baba49812a7b042044a12f548): Pons, Ripples and FOBO, paired with ETH or an ERC-20.
+- **StakeKit v1** [`0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5`](https://robinhoodchain.blockscout.com/address/0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5): Pons coins paired with an ERC-20.
+
+Both sources are verified on Sourcify (exact match).
+
+## Launchpads (V2)
+
+| Launchpad | `adapter` / `target` | How fees reach the splitter | Point the coin's fees at the splitter (the current recipient signs) |
+|---|---|---|---|
+| Pons | `1` / escrow `0xd3AF…Ac9e` | `harvest()` claims from Pons's escrow: ETH (`claim()`) or the ERC-20 (`claimToken`) | Pons factory `transferCreatorFeeRecipient(coin, splitter)` |
+| Ripples | `2` / the coin's launch hook | `harvest()` calls the hook's `claimFor(quote, splitter)` | hook `setCreatorFeeRecipient(poolIdOfToken(coin), splitter)` |
+| FOBO | `3` / hook `0x0Af5…28Ec` | `harvest()` calls `claimCreator(key, splitter)`; FOBO's own keeper may push in between | hook `setCreator(keyFor(quote, coin), splitter)` |
+| Anything else | `0` / zero | fees paid to the splitter by transfer | set the splitter as the recipient |
+
+- **ETH pairs:** pass `quote = address(0)`. The vault pays in WETH. The splitter wraps the stakers' share, and the creator is paid in ETH.
+- **Already-earned fees:** on Pons and Ripples, fees earned before the move stay with the old recipient. FOBO moves the unclaimed balance along with the role, so claim first if you want to keep it.
 
 ## How it works
 
@@ -14,7 +30,7 @@ creator fees ──► StakeSplitter ──► HOLDER_BPS ──► QStakeModule
                        └────────► the rest ─────────► the creator (payee)
 ```
 
-- **`StakeKit.create(coin, quote, holderBps, payee, usePons)`** deploys the coin's staking vault, if it doesn't exist yet, and a `StakeSplitter`. It returns `(splitter, vault)`.
+- **V2: `StakeKitV2.create(coin, quote, holderBps, payee, adapter, target)`.** v1: `StakeKit.create(coin, quote, holderBps, payee, usePons)`. Each one deploys the coin's staking vault, if it doesn't exist yet, and a `StakeSplitter`. It returns `(splitter, vault)`.
 - **Point your coin's creator fees at the splitter.** On Pons, the current recipient calls `transferCreatorFeeRecipient(coin, splitter)` on the Pons factory `0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e`. On a launchpad that pays its recipient by transfer, just set the splitter as the recipient (`usePons = false`).
 - **`harvest()`** can be called by anyone. It claims the splitter's fees from the Pons escrow, sends `holderBps` of everything new to the vault, starts the vault's stream and pays the rest to the payee.
 - **Holders** call `stake(amount)`, `claim()`, `unstake(amount)` and `exit()` on the vault, at any time and with no lockup. Payouts stream over 24 hours, so staking around a payout earns almost nothing. Income that arrives while nobody is staked waits for stakers.
@@ -34,6 +50,12 @@ creator fees ──► StakeSplitter ──► HOLDER_BPS ──► QStakeModule
 The vault's builder share is 10% of what the vault receives. It's taken by QHooks' module itself, only from the holders' stream, and paid to New Jazz City (`0x0C0B…2906`) whenever anyone calls `claimBuilder()`. The creator's part carries no fee, and there is no setup fee.
 
 ## Proof
+
+- **V2:**
+  - `forge test` runs 12 unit and fuzz tests on ETH and ERC-20 pairs for every adapter.
+  - `forge test --match-contract V2Fork --fork-url https://rpc.mainnet.chain.robinhood.com -vv` covers a real Pons ETH coin, Ripples ETH market and FOBO ETH coin. In each, the creator moves the fees to a splitter, fees accrue, and `harvest()` wraps the stakers' share to WETH and pays the creator in ETH. A staker earns the stream, and the builder share is paid.
+
+**v1:**
 
 - `forge test` runs 12 unit and fuzz tests: exact split conservation, payouts never exceed income, just-in-time staking, a payee that refuses payment, and bounds.
 - `forge test --match-contract PonsFork --fork-url https://rpc.mainnet.chain.robinhood.com -vv` runs on a real graduated Pons coin:
