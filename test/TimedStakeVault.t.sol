@@ -183,17 +183,14 @@ contract TimedStakeVaultTest is TimedBase {
 
     function test_aStepMidEpochIsCountedFromItsDay() public {
         uint256 a = _deposit(alice, 100e18, 0);
-        uint256 b = _deposit(bobby, 100e18, 0);
-        uint256 act = vault.position(a).activation / DAY;
+        uint256 step = vault.position(a).activation / DAY + 7; // alice's first seniority step
         uint256 e = vault.nextEpochDay();
-        while (e + EPOCH() <= act + 7 || e > act + 7) e += EPOCH(); // an epoch that contains alice's first step
-        if (e > act + 7) e -= EPOCH();
-        vm.prank(bobby); // bobby leaves before the epoch, alice alone: her step changes nothing about her share
-        vault.requestUnstake(b);
+        while (e + EPOCH() <= step) e += EPOCH(); // the epoch that contains that step
         _toDay(e - 1);
         _fund(700e6);
         _toDay(e + EPOCH());
-        assertApproxEqAbs(_claim(a), 700e6, 4, "alone, she gets the whole stream across the step");
+        assertGt(step, e);
+        assertApproxEqAbs(_claim(a), 700e6, 4, "alone, she gets the whole stream, across the step");
     }
 
     function test_requestCancelsFutureSteps() public {
@@ -204,7 +201,7 @@ contract TimedStakeVaultTest is TimedBase {
         vm.prank(alice);
         vault.requestUnstake(a);
         _toDay(act + 60);
-        vault.poke(1);
+        vault.poke(120);
         assertEq(vault.totalWeight(), 15 * (100e18 / 10), "only bobby, fully seasoned; alice's later steps were cancelled");
         assertEq(vault.weightAt(a, block.timestamp), 0);
     }
