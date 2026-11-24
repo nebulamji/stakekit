@@ -5,6 +5,7 @@ Holders stake your coin and earn a fixed share of its creator fees, streamed to 
 Built on [QHooks' open staking module](https://qhooks.com/builders) (`QStakeModule`, MIT). That is the same reviewed contract QHooks launches use, deployed at the QHooks marketplace address scheme. StakeKit checks that module's creation-code hash when it deploys.
 
 **Live on Robinhood Chain (4663):**
+- **StakeKitV3** [`0xF13723d3Bd3455a8A0Bc240f23295564f858bA86`](https://robinhoodchain.blockscout.com/address/0xF13723d3Bd3455a8A0Bc240f23295564f858bA86): V2 plus the fee router [`0xA9Eb5e076910915Adf8F4121eBaA7C8EE0bA0298`](https://robinhoodchain.blockscout.com/address/0xA9Eb5e076910915Adf8F4121eBaA7C8EE0bA0298). The vault's builder share is split 70% New Jazz City, 20% the coin's bringer and 10% QHooks. Pass `bringer`: whoever integrates a coin earns 20% of its builder share for good, recorded when the coin's fee recipient signs the setup.
 - **StakeKitV2** [`0xd703c119466f217baba49812a7b042044a12f548`](https://robinhoodchain.blockscout.com/address/0xd703c119466f217baba49812a7b042044a12f548): Pons, Ripples and FOBO, paired with ETH or an ERC-20.
 - **StakeKit v1** [`0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5`](https://robinhoodchain.blockscout.com/address/0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5): Pons coins paired with an ERC-20.
 
@@ -47,7 +48,9 @@ creator fees ──► StakeSplitter ──► HOLDER_BPS ──► QStakeModule
 
 ## The fee
 
-The vault's builder share is 10% of what the vault receives. It's taken by QHooks' module itself, only from the holders' stream, and paid to New Jazz City (`0x0C0B…2906`) whenever anyone calls `claimBuilder()`. The creator's part carries no fee, and there is no setup fee.
+The vault's builder share is 10% of what the vault receives. QHooks' module takes it, only from the holders' stream; the creator's part carries no fee, and there is no setup fee.
+- **V3:** the share goes to `StakeFeeRouter`, and anyone can call `settle(vault)`. The router pays 70% to New Jazz City (`0x0C0B…2906`) and 20% to the coin's bringer, and holds 10% for QHooks until QHooks names a wallet. The split is fixed, and the router has no owner; New Jazz City's only call is naming QHooks' wallet, once.
+- **v1 and V2:** the whole share goes to New Jazz City through `claimBuilder()`.
 
 ## Proof
 

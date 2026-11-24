@@ -11,7 +11,9 @@ import {readFileSync, writeFileSync, appendFileSync, existsSync} from 'node:fs';
 import {homedir} from 'node:os';
 
 const RPC = process.env.STAKEKIT_RPC || 'https://rpc.mainnet.chain.robinhood.com';
-const FACTORIES = [['v1', '0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5'], ['v2', '0xd703c119466f217baba49812a7b042044a12f548']];
+const FACTORIES = [['v1', '0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5'], ['v2', '0xd703c119466f217baba49812a7b042044a12f548'], ['v3', '0xF13723d3Bd3455a8A0Bc240f23295564f858bA86']];
+// V3 vaults pay their builder share to this router, which splits it (70 New Jazz City / 20 bringer / 10 QHooks held).
+const ROUTER = '0xa9eb5e076910915adf8f4121ebaa7c8ee0ba0298';
 const STATE = process.env.STAKEKIT_STATE || `${homedir()}/.stakekit-keeper.json`;
 const LOG = process.env.STAKEKIT_LOG || `${homedir()}/.stakekit-keeper.log`;
 const HARVEST_MS = Number(process.env.HARVEST_EVERY_H || 6) * 3600e3, BUILDER_MS = Number(process.env.BUILDER_EVERY_H || 24) * 3600e3;
@@ -44,7 +46,7 @@ async function splitters() {
 async function waiting(s) {
   const p = words(await call(s.splitter, '0xe20ccec3')); // pending()
   let total = p.reduce((a, b) => a + b, 0n);
-  if (s.ver === 'v2' && Number(words(await call(s.splitter, '0x03eadcfc'))[0]) === 3) { // adapter() == FOBO
+  if (s.ver !== 'v1' && Number(words(await call(s.splitter, '0x03eadcfc'))[0]) === 3) { // adapter() == FOBO
     const k = words(await call(s.splitter, '0xc003a567')); // foboKey()
     const key = '0x' + padA(addr(k[0])) + padA(addr(k[1])) + pad(k[2]) + pad(k[3]) + padA(addr(k[4]));
     total += words(await call(FOBO_HOOK, '0xb5217bb4' + keccak(key).slice(2)))[13] ?? 0n; // pools(id).creatorOwed
@@ -52,9 +54,9 @@ async function waiting(s) {
   return total;
 }
 
-function send(key, to, sig) {
+function send(key, to, sig, ...args) {
   if (DRY) return 'dry-run';
-  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--private-key', key, to, sig], {encoding: 'utf8'});
+  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--private-key', key, to, sig, ...args], {encoding: 'utf8'});
   if (!/status\s+1/.test(out)) throw Error(`${sig} on ${to} did not succeed`);
   return out.split('\n').find(l => l.startsWith('transactionHash'))?.split(/\s+/)[1];
 }
@@ -75,8 +77,12 @@ try {
       h.harvest = now; acted++;
     }
     const b = words(await call(vault, '0x82a981ee')); // builderPending()
+    const viaRouter = addr(words(await call(vault, '0xd7e84fbf'))[0]).toLowerCase() === ROUTER; // builder()
     if (now - (h.builder || 0) >= BUILDER_MS && (b[0] > 0n || b[1] > 0n)) {
-      try { log(`claimBuilder ${vault} ${send(key, vault, 'claimBuilder()')}`); h.builder = now; acted++; }
+      try {
+        log(viaRouter ? `settle ${vault} ${send(key, ROUTER, 'settle(address)', vault)}` : `claimBuilder ${vault} ${send(key, vault, 'claimBuilder()')}`);
+        h.builder = now; acted++;
+      }
       catch (e) { log(`claimBuilder ${vault} skipped: ${e.message.split('\n')[0]}`); }
     }
     state[s.splitter] = h;
