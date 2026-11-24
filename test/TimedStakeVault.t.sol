@@ -52,7 +52,7 @@ abstract contract TimedBase is Test {
     }
 
     function _today() internal view returns (uint256) {
-        return block.timestamp / DAY;
+        return vm.getBlockTimestamp() / DAY; // block.timestamp is cached across vm.warp under via_ir
     }
 }
 
@@ -69,7 +69,7 @@ contract TimedStakeVaultTest is TimedBase {
         uint256 id = _deposit(alice, 100e18, 0);
         TimedStakeVault.Position memory p = vault.position(id);
         assertEq(p.activation, (_today() + 2) * DAY);
-        assertGe(p.activation, block.timestamp + 24 hours);
+        assertGe(p.activation, vm.getBlockTimestamp() + 24 hours);
         assertEq(vault.weightAt(id, p.activation - 1), 0);
         assertEq(vault.weightAt(id, p.activation), 10 * (100e18 / 10));
         assertEq(module.staked(address(vault)), 100e18, "principal goes straight into the underlying vault");
@@ -84,7 +84,7 @@ contract TimedStakeVaultTest is TimedBase {
         assertEq(_claim(id), 0);
         _toDay(_today() + 1); // activation boundary
         assertEq(_claim(id), 0, "earning starts at activation, nothing before");
-        vm.warp(block.timestamp + 1 days);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
         assertApproxEqAbs(_claim(id), 100e6, 2, "one day of a 700/7-day stream");
     }
 
@@ -164,9 +164,9 @@ contract TimedStakeVaultTest is TimedBase {
     function test_seniorityStepsAreExactAndCapped() public {
         uint256 a = _deposit(alice, 100e18, 0);
         _toDay(vault.position(a).activation / DAY + 35); // five full weeks: alice is at +50%
-        assertEq(vault.weightAt(a, block.timestamp), 15 * (100e18 / 10));
+        assertEq(vault.weightAt(a, vm.getBlockTimestamp()), 15 * (100e18 / 10));
         _toDay(_today() + 70);
-        assertEq(vault.weightAt(a, block.timestamp), 15 * (100e18 / 10), "capped at +50%");
+        assertEq(vault.weightAt(a, vm.getBlockTimestamp()), 15 * (100e18 / 10), "capped at +50%");
         uint256 b = _deposit(bobby, 100e18, 0);
         uint256 e = vault.nextEpochDay();
         if (e < vault.position(b).activation / DAY) e += EPOCH();
@@ -203,7 +203,7 @@ contract TimedStakeVaultTest is TimedBase {
         _toDay(act + 60);
         vault.poke(120);
         assertEq(vault.totalWeight(), 15 * (100e18 / 10), "only bobby, fully seasoned; alice's later steps were cancelled");
-        assertEq(vault.weightAt(a, block.timestamp), 0);
+        assertEq(vault.weightAt(a, vm.getBlockTimestamp()), 0);
     }
 
     function test_harvestTakesTheVaultsShareOfTheUnderlyingStream() public {
@@ -215,7 +215,7 @@ contract TimedStakeVaultTest is TimedBase {
         _deposit(alice, 300e18, 0); // the vault is 3/4 of the underlying stake
         usdg.mint(address(module), 1_000e6); // the coin's fee share arrives
         module.sync();
-        vm.warp(block.timestamp + 1 days); // the underlying streams it over a day
+        vm.warp(vm.getBlockTimestamp() + 1 days); // the underlying streams it over a day
         (, uint256 q) = vault.harvest();
         assertApproxEqAbs(q, 675e6, 2, "3/4 of 900 (the builder keeps 10%)");
         assertEq(vault.queued(1), q);
@@ -251,7 +251,7 @@ contract TimedStakeVaultTest is TimedBase {
 
     function test_longQuietSpellNeedsAPoke() public {
         uint256 id = _deposit(alice, 100e18, 0);
-        vm.warp(block.timestamp + 200 days);
+        vm.warp(vm.getBlockTimestamp() + 200 days);
         uint256[] memory ids = new uint256[](1);
         ids[0] = id;
         vm.expectRevert("Timed: call poke first");
@@ -280,7 +280,7 @@ contract TimedHandler is Test {
     }
 
     function _catchUp() internal {
-        while (vault.lastDay() < block.timestamp / 1 days) vault.poke(120);
+        while (vault.lastDay() < vm.getBlockTimestamp() / 1 days) vault.poke(120);
     }
 
     function deposit(uint256 who, uint256 amount, uint256 lock) external {
@@ -300,7 +300,7 @@ contract TimedHandler is Test {
         _catchUp();
         uint256 id = ids[pick % ids.length];
         TimedStakeVault.Position memory p = vault.position(id);
-        if (p.requestedAt != 0 || block.timestamp < p.lockEnd) return;
+        if (p.requestedAt != 0 || vm.getBlockTimestamp() < p.lockEnd) return;
         vm.prank(p.owner);
         vault.requestUnstake(id);
     }
@@ -310,7 +310,7 @@ contract TimedHandler is Test {
         _catchUp();
         uint256 id = ids[pick % ids.length];
         TimedStakeVault.Position memory p = vault.position(id);
-        if (p.requestedAt == 0 || p.withdrawn || block.timestamp < p.requestedAt + 7 days) return;
+        if (p.requestedAt == 0 || p.withdrawn || vm.getBlockTimestamp() < p.requestedAt + 7 days) return;
         uint256 b = coin.balanceOf(p.owner);
         uint256 owedCoin = vault.owed(id, 0);
         vm.prank(p.owner);
@@ -348,7 +348,7 @@ contract TimedHandler is Test {
     }
 
     function warp(uint256 secs) external {
-        vm.warp(block.timestamp + bound(secs, 1, 10 days));
+        vm.warp(vm.getBlockTimestamp() + bound(secs, 1, 10 days));
         _catchUp();
         vault.poke(1); // brings lastUpdate to now
     }

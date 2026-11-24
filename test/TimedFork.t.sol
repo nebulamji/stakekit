@@ -47,7 +47,7 @@ contract TimedForkTest is Test {
         assertEq(IModule(JAZZ_VAULT).totalStaked(), before + amount);
 
         (uint256 r,,,) = IModule(JAZZ_VAULT).stream(1);
-        vm.warp(block.timestamp + 1 days);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
         (, uint256 q) = vault.harvest();
         if (r != 0) assertGt(q, 0, "a share of the live USDG stream");
         assertEq(IToken(USDG).balanceOf(address(vault)), q);
@@ -62,7 +62,7 @@ contract TimedForkTest is Test {
 
         vm.prank(alice);
         vault.requestUnstake(id);
-        vm.warp(block.timestamp + 7 days);
+        vm.warp(vm.getBlockTimestamp() + 7 days);
         vm.prank(alice);
         vault.withdraw(id);
         assertEq(IToken(JAZZ).balanceOf(alice), amount, "exact principal back from the live vault");
