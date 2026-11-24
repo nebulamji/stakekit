@@ -114,21 +114,25 @@ contract TimedSplitterV2 {
         delete exitAt;
     }
 
-    /// @notice After the notice, harvests and then moves the coin's creator fees on Pons to the proposed recipient. Anyone.
-    function exit() external guarded {
+    /// @notice After the notice, harvests (if it can) and then moves the coin's creator fees on Pons to the proposed
+    /// recipient. Anyone. The move never depends on the harvest: a failure anywhere downstream cannot hold the route.
+    function exit() external {
         address to = exitTo;
         require(to != address(0) && block.timestamp >= exitAt, "Splitter: notice");
-        _harvest();
+        try this.harvest() {} catch {}
+        require(_entered == 0, "Splitter: busy");
+        _entered = 1;
         delete exitTo;
         delete exitAt;
         factory.transferCreatorFeeRecipient(coin, to);
         emit Exited(to);
+        _entered = 0;
     }
 
     function _harvest() private {
         if (escrow.balanceOfToken(address(this), quote) != 0) escrow.claimToken(quote);
         if (escrow.balanceOfToken(address(this), coin) != 0) escrow.claimToken(coin);
-        vault.poke(120); // keeps the vault's day grid current so `fund` never refuses for being behind
+        try vault.poke(120) {} catch {} // keeps the pools' day grids current; never holds up the payee
         _split(quote, 1);
         _split(coin, 0);
         _pay(quote);
@@ -167,7 +171,7 @@ contract TimedSplitterV2 {
         }
         uint256 due = holdersOwed[asset];
         if (due == 0) return;
-        _approve(asset, due);
+        if (!_approve(asset, due)) return; // stays owed to the holders
         try vault.fund(i, due) {
             holdersOwed[asset] = 0;
             toHolders[asset] += due;
@@ -183,15 +187,15 @@ contract TimedSplitterV2 {
         address to = payee;
         payeeOwed[asset] = 0;
         (bool ok, bytes memory r) = asset.call(abi.encodeCall(IERC20T2.transfer, (to, amount)));
-        if (!(ok && (r.length == 0 || abi.decode(r, (bool))))) {
+        if (!(ok && (r.length == 0 || (r.length >= 32 && abi.decode(r, (bool)))))) {
             payeeOwed[asset] = amount; // stays owed; paid on a later harvest
             return;
         }
         emit PayeePaid(to, asset, amount);
     }
 
-    function _approve(address asset, uint256 amount) private {
+    function _approve(address asset, uint256 amount) private returns (bool) {
         (bool ok, bytes memory r) = asset.call(abi.encodeCall(IERC20T2.approve, (address(vault), amount)));
-        require(ok && (r.length == 0 || abi.decode(r, (bool))), "Splitter: approve");
+        return ok && (r.length == 0 || (r.length >= 32 && abi.decode(r, (bool))));
     }
 }
