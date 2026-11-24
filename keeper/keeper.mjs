@@ -93,5 +93,5 @@ try {
     state[s.splitter] = h;
   }
   if (!acted) log(`idle: ${list.length} splitters`);
-  writeFileSync(STATE, JSON.stringify(state));
+  if (!DRY) writeFileSync(STATE, JSON.stringify(state)); // a dry run never marks anything done
 } catch (e) { log(`error: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
