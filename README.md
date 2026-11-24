@@ -23,7 +23,7 @@ StakeKit v1, V2, V3 and the fee router are verified on Sourcify as partial match
 | Anything else | `0` / zero | fees paid to the splitter by transfer | set the splitter as the recipient |
 
 - **ETH pairs:** pass `quote = address(0)`. The vault pays in WETH. The splitter wraps the stakers' share, and the creator is paid in ETH.
-- **Already-earned fees:** on Pons and Ripples, fees credited before the move stay with the old recipient. FOBO moves the unclaimed balance along with the role, so claim first if you want to keep it.
+- **Fees already credited:** on Pons and Ripples, fees credited before the move stay with the old recipient. FOBO moves the unclaimed balance along with the role, so claim first if you want to keep it.
 
 ## How it works
 
