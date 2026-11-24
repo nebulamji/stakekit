@@ -42,5 +42,17 @@
   "feeTo": "0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906",
   "feeBps": 1000,
   "ponsFactory": "0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e",
-  "qstakeCreationHash": "0xa262e77fafe2c1c90a7f81a3f117f3e82fc1f3e8c62f91a6980e17a702f0b4fe"
+  "qstakeCreationHash": "0xa262e77fafe2c1c90a7f81a3f117f3e82fc1f3e8c62f91a6980e17a702f0b4fe",
+  "TimedStakeVault": {
+    "address": "0x280eef094c68f6d6c33100f7890a25bffd89f0fb",
+    "tx": "0xd90c71bdc854e99ee2ce73021d9e2ec7a106945e43fa9ca19a594b4f91455c25",
+    "block": 122352320,
+    "deployer": "0x03561c2E830f2f638AeF4D875d20a840C6B68ff8",
+    "underlying": "0x0E96f2514d87B7B48BE2E4ae506A9dc274B5183d (the $JAZZ StakeKit vault)",
+    "coin": "0x1f243c6638a6BEcd787f326b240227687A3835Bc",
+    "quote": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "genesisDay": 20781,
+    "sourcify": "partial match: source and bytecode match; bytecode_hash = none leaves no metadata hash to match exactly",
+    "rules": "7-day funding epochs; activation at the start of day d+2; locks 0/30/60/90 days = 1x/1.25x/1.5x/2x; +10% seniority per full week to +50%; unstake request stops earning, withdraw after 7 days"
+  }
 }
