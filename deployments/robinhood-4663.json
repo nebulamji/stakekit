@@ -1,0 +1,12 @@
+{
+  "chainId": 4663,
+  "StakeKit": "0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5",
+  "deployTx": "0xeff8368b0b616aca37dffb1f1e49ad2b856eb0eed33a1c95e702070570aff072",
+  "block": 121825337,
+  "feeTo": "0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906",
+  "feeBps": 1000,
+  "ponsEscrow": "0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e",
+  "ponsFactory": "0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e",
+  "qstakeCreationHash": "0xa262e77fafe2c1c90a7f81a3f117f3e82fc1f3e8c62f91a6980e17a702f0b4fe",
+  "sourcify": "exact match"
+}
