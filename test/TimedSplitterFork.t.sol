@@ -26,7 +26,7 @@ contract TimedSplitterForkTest is Test {
     address constant JAZZ = 0x1f243c6638a6BEcd787f326b240227687A3835Bc;
     address constant USDG = 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168;
     address constant OLD_VAULT = 0x0E96f2514d87B7B48BE2E4ae506A9dc274B5183d;
-    address constant TIMED = 0x280eef094c68f6d6c33100f7890a25bffd89f0fb;
+    address constant TIMED = 0x280Eef094c68f6d6c33100f7890a25BFFd89f0fB;
     address constant CITY = 0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906;
 
     function _recipient() internal view returns (address r) {
