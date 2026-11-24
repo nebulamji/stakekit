@@ -23,7 +23,7 @@ const log = m => { const line = `${new Date().toISOString()} ${m}`; console.log(
 
 let id = 0;
 async function eth(method, params) {
-  const r = await (await fetch(RPC, {method: 'POST', headers: {'content-type': 'application/json', 'user-agent': 'stakekit-keeper'}, body: JSON.stringify({jsonrpc: '2.0', id: ++id, method, params})})).json();
+  const r = await (await fetch(RPC, {method: 'POST', headers: {'content-type': 'application/json', 'user-agent': 'stakekit-keeper'}, body: JSON.stringify({jsonrpc: '2.0', id: ++id, method, params}), signal: AbortSignal.timeout(20_000)})).json();
   if (r.error) throw Error(`${method}: ${r.error.message}`);
   return r.result;
 }
@@ -58,7 +58,7 @@ async function waiting(s) {
 // inner call, so a bare estimate may run settle without collecting anything. Gas on Robinhood Chain is a fraction of a cent.
 function send(key, to, sig, ...args) {
   if (DRY) return 'dry-run';
-  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--private-key', key, '--gas-limit', '900000', to, sig, ...args], {encoding: 'utf8'});
+  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--private-key', key, '--gas-limit', '900000', to, sig, ...args], {encoding: 'utf8', timeout: 180_000});
   if (!/status\s+1/.test(out)) throw Error(`${sig} on ${to} did not succeed: ${(out.match(/status\s+\S+.*|transactionHash\s+\S+/g) || [out.slice(0, 200)]).join(' ')}`);
   return out.split('\n').find(l => l.startsWith('transactionHash'))?.split(/\s+/)[1];
 }
