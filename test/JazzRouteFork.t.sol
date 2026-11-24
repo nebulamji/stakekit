@@ -46,7 +46,8 @@ contract JazzRouteForkTest is Test {
     address constant HOUSE_V2 = 0xFf122DFEC6029510aA36996ec6f5A67c84d75bDB;
     address constant CAT1_WALLET = 0x1479bE07E26976Fd712db34f7Bc1B8Ac523f806e;
     uint256 constant OUTSIDE_CAT = 569; // held by an outside wallet at the time of writing
-    address rabby = makeAddr("rabby (KB's exit key; the real address comes from KB)");
+    address constant RABBY = 0x4830BF3F2C0d554DBDcBa6e60Fa55bfDEa1C4e26; // KB's exit key and payee (from KB, 11-24)
+    address rabby = RABBY;
 
     TimedStakeVaultV2 vault;
     CatPot pot;
