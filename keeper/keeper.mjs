@@ -54,10 +54,12 @@ async function waiting(s) {
   return total;
 }
 
+// An explicit gas limit: the router's settle catches a failed claimBuilder, and a gas estimate can stop just short of the
+// inner call, so a bare estimate may run settle without collecting anything. Gas on Robinhood Chain is a fraction of a cent.
 function send(key, to, sig, ...args) {
   if (DRY) return 'dry-run';
-  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--private-key', key, to, sig, ...args], {encoding: 'utf8'});
-  if (!/status\s+1/.test(out)) throw Error(`${sig} on ${to} did not succeed`);
+  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--private-key', key, '--gas-limit', '900000', to, sig, ...args], {encoding: 'utf8'});
+  if (!/status\s+1/.test(out)) throw Error(`${sig} on ${to} did not succeed: ${(out.match(/status\s+\S+.*|transactionHash\s+\S+/g) || [out.slice(0, 200)]).join(' ')}`);
   return out.split('\n').find(l => l.startsWith('transactionHash'))?.split(/\s+/)[1];
 }
 
@@ -81,7 +83,10 @@ try {
     if (now - (h.builder || 0) >= BUILDER_MS && (b[0] > 0n || b[1] > 0n)) {
       try {
         log(viaRouter ? `settle ${vault} ${send(key, ROUTER, 'settle(address)', vault)}` : `claimBuilder ${vault} ${send(key, vault, 'claimBuilder()')}`);
-        h.builder = now; acted++;
+        const left = words(await call(vault, '0x82a981ee'));
+        if (left[0] > 0n || left[1] > 0n) log(`warning: ${vault} still owes its builder share after the call`);
+        else h.builder = now;
+        acted++;
       }
       catch (e) { log(`claimBuilder ${vault} skipped: ${e.message.split('\n')[0]}`); }
     }
