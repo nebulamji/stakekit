@@ -1,0 +1,13 @@
+name: test
+on: [push, pull_request]
+jobs:
+  forge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: foundry-rs/foundry-toolchain@v1
+      - run: forge build
+      - name: unit and fuzz tests
+        run: forge test --no-match-contract PonsFork -vv
+      - name: real Pons fork test
+        run: forge test --match-contract PonsFork --fork-url https://rpc.mainnet.chain.robinhood.com -vv
