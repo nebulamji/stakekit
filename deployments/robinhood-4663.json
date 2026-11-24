@@ -5,7 +5,7 @@
     "router": "0xA9Eb5e076910915Adf8F4121eBaA7C8EE0bA0298",
     "deployTx": "0x77d73c1df736f8bf58ffbbb06a4a512c2b2870410548a32055aa61795f3c83e0",
     "block": 121955130,
-    "sourcify": "exact match (factory and router)",
+    "sourcify": "partial match (factory and router): source and bytecode match; bytecode_hash = none leaves no metadata hash to match exactly",
     "split": {
       "NJC": 7000,
       "bringer": 2000,
@@ -16,7 +16,7 @@
     "address": "0xd703c119466f217baba49812a7b042044a12f548",
     "deployTx": "0x7df420aa7048d4f7d45417dc1d2e0c8bac24e10418bf26e338153f9ebbfdf71e",
     "block": 121895366,
-    "sourcify": "exact match",
+    "sourcify": "partial match: source and bytecode match; bytecode_hash = none leaves no metadata hash to match exactly",
     "adapters": {
       "PONS": "0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e",
       "RIPPLES": [
@@ -37,10 +37,22 @@
     "deployTx": "0xeff8368b0b616aca37dffb1f1e49ad2b856eb0eed33a1c95e702070570aff072",
     "block": 121825337,
     "note": "v1: Pons coins paired with an ERC-20",
-    "sourcify": "exact match"
+    "sourcify": "partial match: source and bytecode match; bytecode_hash = none leaves no metadata hash to match exactly"
   },
   "feeTo": "0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906",
   "feeBps": 1000,
   "ponsFactory": "0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e",
-  "qstakeCreationHash": "0xa262e77fafe2c1c90a7f81a3f117f3e82fc1f3e8c62f91a6980e17a702f0b4fe"
+  "qstakeCreationHash": "0xa262e77fafe2c1c90a7f81a3f117f3e82fc1f3e8c62f91a6980e17a702f0b4fe",
+  "TimedStakeVault": {
+    "address": "0x280eef094c68f6d6c33100f7890a25bffd89f0fb",
+    "tx": "0xd90c71bdc854e99ee2ce73021d9e2ec7a106945e43fa9ca19a594b4f91455c25",
+    "block": 122352320,
+    "deployer": "0x03561c2E830f2f638AeF4D875d20a840C6B68ff8",
+    "underlying": "0x0E96f2514d87B7B48BE2E4ae506A9dc274B5183d (the $JAZZ StakeKit vault)",
+    "coin": "0x1f243c6638a6BEcd787f326b240227687A3835Bc",
+    "quote": "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168",
+    "genesisDay": 20781,
+    "sourcify": "partial match: source and bytecode match; bytecode_hash = none leaves no metadata hash to match exactly",
+    "rules": "7-day funding epochs; activation at the start of day d+2; locks 0/30/60/90 days = 1x/1.25x/1.5x/2x; +10% seniority per full week to +50%; unstake request stops earning, withdraw after 7 days"
+  }
 }

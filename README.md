@@ -9,7 +9,7 @@ Built on [QHooks' open staking module](https://qhooks.com/builders) (`QStakeModu
 - **StakeKitV2** [`0xd703c119466f217baba49812a7b042044a12f548`](https://robinhoodchain.blockscout.com/address/0xd703c119466f217baba49812a7b042044a12f548): Pons, Ripples and FOBO, paired with ETH or an ERC-20.
 - **StakeKit v1** [`0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5`](https://robinhoodchain.blockscout.com/address/0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5): Pons coins paired with an ERC-20.
 
-Both sources are verified on Sourcify (exact match).
+StakeKit v1, V2, V3 and the fee router are verified on Sourcify as partial matches: source and bytecode match, the metadata hash does not. The splitters and vaults the factories create are not verified separately; their code is the factory's, checked by hash at deploy.
 
 ## Launchpads (V2)
 
