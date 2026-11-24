@@ -54,5 +54,16 @@
     "genesisDay": 20781,
     "sourcify": "partial match: source and bytecode match; bytecode_hash = none leaves no metadata hash to match exactly",
     "rules": "7-day funding epochs; activation at the start of day d+2; locks 0/30/60/90 days = 1x/1.25x/1.5x/2x; +10% seniority per full week to +50%; unstake request stops earning, withdraw after 7 days"
+  },
+  "TimedSplitter": {
+    "address": "0xf51126f485edb3a472ab8eaf2c7792a4ea5e53b9",
+    "tx": "0x1239d193e0f03ba4d3d55c2e27180853001b344e2862d3c55ab2fab2fbe98876",
+    "block": 122406621,
+    "deployer": "0x505aB3fC875AAE304dA9468349ffcC8E066c6a30 (StakeKit keeper; the contract has no owner)",
+    "vault": "0x280Eef094c68f6d6c33100f7890a25BFFd89f0fB (TimedStakeVault)",
+    "escrow": "0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e (Pons fee escrow)",
+    "holderBps": 2000,
+    "payee": "0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906",
+    "use": "$JAZZ creator-fee recipient once Pons's owner runs setCreatorFeeRecipient(JAZZ, this) and the 3-day timelock passes"
   }
 }
