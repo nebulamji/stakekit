@@ -1,12 +1,34 @@
 {
   "chainId": 4663,
-  "StakeKit": "0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5",
-  "deployTx": "0xeff8368b0b616aca37dffb1f1e49ad2b856eb0eed33a1c95e702070570aff072",
-  "block": 121825337,
+  "StakeKitV2": {
+    "address": "0xd703c119466f217baba49812a7b042044a12f548",
+    "deployTx": "0x7df420aa7048d4f7d45417dc1d2e0c8bac24e10418bf26e338153f9ebbfdf71e",
+    "block": 121895366,
+    "sourcify": "exact match",
+    "adapters": {
+      "PONS": "0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e",
+      "RIPPLES": [
+        "0xBA7401628167fbcd8f9db9F6ad2dDA72aB41EAcc",
+        "0x237268690BD24EAaf06AceF14b2b58f75Ac52aCc",
+        "0xfE6538c38b099eEEAADceB870cd5BA253231Aacc",
+        "0x6172fD469E900F74eD04b1763daB4D2c2BFB6AcC",
+        "0xC759358c6b68085b2D7Ed71DE137f47766F36AcC",
+        "0x5Df831cbb133191E06a9088AEb98b0C5Fa1beacC",
+        "0xaF59944A7d03B914567cb0272b7E588A7aE7AAC4"
+      ],
+      "FOBO": "0x0Af57F62982D03066ef917AcAd87F771c06528Ec"
+    },
+    "weth": "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73"
+  },
+  "StakeKit": {
+    "address": "0xEC877E26bc5c69A1045A247b8aD9DD127cb090f5",
+    "deployTx": "0xeff8368b0b616aca37dffb1f1e49ad2b856eb0eed33a1c95e702070570aff072",
+    "block": 121825337,
+    "note": "v1: Pons coins paired with an ERC-20",
+    "sourcify": "exact match"
+  },
   "feeTo": "0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906",
   "feeBps": 1000,
-  "ponsEscrow": "0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e",
   "ponsFactory": "0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e",
-  "qstakeCreationHash": "0xa262e77fafe2c1c90a7f81a3f117f3e82fc1f3e8c62f91a6980e17a702f0b4fe",
-  "sourcify": "exact match"
+  "qstakeCreationHash": "0xa262e77fafe2c1c90a7f81a3f117f3e82fc1f3e8c62f91a6980e17a702f0b4fe"
 }
