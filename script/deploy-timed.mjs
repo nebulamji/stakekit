@@ -9,13 +9,14 @@ const {createPublicClient, createWalletClient, http, encodeDeployData} = await i
 const {privateKeyToAccount} = await import(V + '/_esm/accounts/index.js');
 
 const RPC = process.env.RPC || 'https://rpc.mainnet.chain.robinhood.com';
-const UNDERLYING = process.env.UNDERLYING;
-if (!/^0x[0-9a-fA-F]{40}$/.test(UNDERLYING || '')) throw Error('UNDERLYING=<the coin\'s StakeKit vault>');
-const art = JSON.parse(readFileSync('out/TimedStakeVault.sol/TimedStakeVault.json', 'utf8'));
+const CONTRACT = process.env.CONTRACT || 'TimedStakeVault';
+const ARGS = process.env.ARGS ? JSON.parse(process.env.ARGS) : [process.env.UNDERLYING];
+if (CONTRACT === 'TimedStakeVault' && !/^0x[0-9a-fA-F]{40}$/.test(ARGS[0] || '')) throw Error('UNDERLYING=<the coin\'s StakeKit vault>');
+const art = JSON.parse(readFileSync(`out/${CONTRACT}.sol/${CONTRACT}.json`, 'utf8'));
 const account = privateKeyToAccount(JSON.parse(readFileSync(process.env.DEPLOYER_KEY_FILE.replace(/^~/, homedir()), 'utf8')).privateKey);
 const chain = {id: 4663, name: 'Robinhood Chain', nativeCurrency: {name: 'Ether', symbol: 'ETH', decimals: 18}, rpcUrls: {default: {http: [RPC]}}};
 const pub = createPublicClient({chain, transport: http(RPC, {timeout: 30_000})});
-const data = encodeDeployData({abi: art.abi, bytecode: art.bytecode.object, args: [UNDERLYING]});
+const data = encodeDeployData({abi: art.abi, bytecode: art.bytecode.object, args: ARGS});
 // The node checks gas x maxFee against the balance before it accepts the tx: estimate, then a tight 15% / 20% margin.
 const gas = await pub.estimateGas({account: account.address, data}) * 115n / 100n;
 const maxFeePerGas = (await pub.getBlock()).baseFeePerGas * 12n / 10n;
@@ -24,5 +25,5 @@ const hash = await createWalletClient({account, chain, transport: http(RPC, {tim
 const r = await pub.waitForTransactionReceipt({hash, timeout: 180_000});
 if (r.status !== 'success' || !r.contractAddress) throw Error(`deploy failed: ${hash}`);
 const read = fn => pub.readContract({address: r.contractAddress, abi: art.abi, functionName: fn});
-console.log(JSON.stringify({address: r.contractAddress, tx: hash, block: Number(r.blockNumber), deployer: account.address,
-  underlying: await read('underlying'), coin: await read('coin'), quote: await read('quote'), genesisDay: Number(await read('genesisDay'))}, null, 1));
+console.log(JSON.stringify({contract: CONTRACT, address: r.contractAddress, tx: hash, block: Number(r.blockNumber), deployer: account.address, args: ARGS,
+  coin: await read('coin'), quote: await read('quote')}, null, 1));
