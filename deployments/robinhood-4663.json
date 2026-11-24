@@ -1,5 +1,17 @@
 {
   "chainId": 4663,
+  "StakeKitV3": {
+    "address": "0xF13723d3Bd3455a8A0Bc240f23295564f858bA86",
+    "router": "0xA9Eb5e076910915Adf8F4121eBaA7C8EE0bA0298",
+    "deployTx": "0x77d73c1df736f8bf58ffbbb06a4a512c2b2870410548a32055aa61795f3c83e0",
+    "block": 121955130,
+    "sourcify": "exact match (factory and router)",
+    "split": {
+      "NJC": 7000,
+      "bringer": 2000,
+      "qhooks": 1000
+    }
+  },
   "StakeKitV2": {
     "address": "0xd703c119466f217baba49812a7b042044a12f548",
     "deployTx": "0x7df420aa7048d4f7d45417dc1d2e0c8bac24e10418bf26e338153f9ebbfdf71e",
