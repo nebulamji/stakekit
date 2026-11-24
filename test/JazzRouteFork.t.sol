@@ -97,9 +97,10 @@ contract JazzRouteForkTest is Test {
         IPonsCurveF(CURVE).sweepFees(0);
         uint256 credited = IPonsEscrowLike(ESCROW).balanceOfToken(address(s), USDG);
         assertGt(credited, 0);
+        uint256 rabbyBefore = IERC20Like(USDG).balanceOf(rabby);
         s.harvest();
         uint256 holders = credited * 2_000 / 10_000;
-        assertEq(IERC20Like(USDG).balanceOf(rabby), credited - holders, "80% to the payee");
+        assertEq(IERC20Like(USDG).balanceOf(rabby) - rabbyBefore, credited - holders, "80% to the payee");
         uint256 toPot = holders * 2_500 / 10_000;
         uint256 toQ = holders * 500 / 10_000;
         assertEq(pot.funded(1), toPot, "25% to CatPot");
@@ -114,8 +115,9 @@ contract JazzRouteForkTest is Test {
         assertApproxEqAbs(IERC20Like(USDG).balanceOf(alice), holders - toPot - toQ, 4, "the only staker");
         ids[0] = OUTSIDE_CAT;
         address catWallet = pot.walletOf(OUTSIDE_CAT);
+        uint256 catWalletBefore = IERC20Like(USDG).balanceOf(catWallet);
         pot.claim(ids);
-        assertApproxEqAbs(IERC20Like(USDG).balanceOf(catWallet), toPot, 4, "the only registered Cat, paid into its 6551 wallet");
+        assertApproxEqAbs(IERC20Like(USDG).balanceOf(catWallet) - catWalletBefore, toPot, 4, "the only registered Cat, paid into its 6551 wallet");
         assertTrue(catWallet.code.length != 0);
 
         // More fees; the Cat is sold before its next claim: its unclaimed share goes to stakers.
