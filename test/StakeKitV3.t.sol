@@ -156,8 +156,9 @@ contract StakeKitV3Test is Test {
     }
 
     function test_settleReadsOnlyRegisteredVaults() public {
+        FakeVault fake = new FakeVault();
         vm.expectRevert("Router: vault");
-        router.settle(address(new FakeVault()));
+        router.settle(address(fake));
         vm.expectRevert("Router: factory");
         router.registerVault(address(1));
         vm.expectRevert("Router: factory");
