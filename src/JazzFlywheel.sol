@@ -20,19 +20,19 @@ interface IPonsEscrowW {
 /// `harvest()`: it claims what Pons's escrow holds for this contract and, in the same transaction, splits every
 /// asset it holds (USDG, $JAZZ, ETH, whether claimed or pushed):
 ///   80%  New Jazz City (2906), unchanged;
-///   20%  the flywheel, four ways: 40% City Jobs Pool (pays accepted work through City Jobs escrow),
-///        30% JazzFeeFlow (auctioned for $JAZZ that is burned), 15% Season Pool (the season's prizes),
-///        15% JazzLiquidityLock (liquidity locked in the $JAZZ/USDG pool for good).
-/// Of the whole stream: 80 / 8 / 6 / 3 / 3. ETH never goes to the liquidity lock (the pool is $JAZZ/USDG); its
+///   20%  the flywheel, four ways: 35% City Jobs Pool (pays accepted work through City Jobs escrow),
+///        30% JazzFeeFlow (auctioned for $JAZZ that is burned), 25% Season Pool (the season's prizes: 5% of all
+///        fees, as published), 10% JazzLiquidityLock (liquidity locked in the $JAZZ/USDG pool for good).
+/// Of the whole stream: 80 / 7 / 6 / 5 / 2. ETH never goes to the liquidity lock (the pool is $JAZZ/USDG); its
 /// liquidity share goes to JazzFeeFlow. Rounding dust goes to 2906.
 /// No owner, no admin, no pause, no upgrade; recipients and shares are fixed at deployment.
 contract JazzFlywheelSplitter {
     uint256 internal constant BPS = 10_000;
     uint16 public constant CITY_BPS = 8_000;
-    uint16 public constant JOBS_BPS = 800; // 40% of 20%
+    uint16 public constant JOBS_BPS = 700; // 35% of 20%
     uint16 public constant FEE_FLOW_BPS = 600; // 30% of 20%
-    uint16 public constant SEASON_BPS = 300; // 15% of 20%
-    uint16 public constant LIQUIDITY_BPS = 300; // 15% of 20%
+    uint16 public constant SEASON_BPS = 500; // 25% of 20%
+    uint16 public constant LIQUIDITY_BPS = 200; // 10% of 20%
     address public constant ETH = address(0);
 
     IPonsEscrowW public immutable ESCROW;

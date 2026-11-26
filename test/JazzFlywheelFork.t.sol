@@ -101,10 +101,10 @@ contract JazzFlywheelFork is Test {
             _bal(USDG, address(lock)) - before[4]
         ];
         console2.log("real credited USDG (micro) split", total);
-        assertEq(got[1], total * 800 / 10_000, "8% City Jobs Pool");
+        assertEq(got[1], total * 700 / 10_000, "7% City Jobs Pool");
         assertEq(got[2], total * 600 / 10_000, "6% JazzFeeFlow");
-        assertEq(got[3], total * 300 / 10_000, "3% Season Pool");
-        assertEq(got[4], total * 300 / 10_000, "3% liquidity lock");
+        assertEq(got[3], total * 500 / 10_000, "5% Season Pool");
+        assertEq(got[4], total * 200 / 10_000, "2% liquidity lock");
         assertEq(got[0] + got[1] + got[2] + got[3] + got[4], total, "80% + dust to 2906");
     }
 
@@ -114,11 +114,11 @@ contract JazzFlywheelFork is Test {
         vm.deal(address(s), 1 ether);
         uint256 flowEth = FEE_FLOW.balance;
         s.harvest();
-        assertEq(_bal(USDG, jobs), 800e6);
-        assertEq(_bal(USDG, SEASON_POOL) >= 300e6, true);
-        assertEq(_bal(JAZZ, address(lock)), 30_000e18, "3% of $JAZZ to the lock");
+        assertEq(_bal(USDG, jobs), 700e6);
+        assertEq(_bal(USDG, SEASON_POOL) >= 500e6, true);
+        assertEq(_bal(JAZZ, address(lock)), 20_000e18, "2% of $JAZZ to the lock");
         assertEq(address(lock).balance, 0, "no ETH to the lock");
-        assertEq(FEE_FLOW.balance - flowEth, 0.09 ether, "ETH: 6% + the 3% liquidity share to the fee flow");
+        assertEq(FEE_FLOW.balance - flowEth, 0.08 ether, "ETH: 6% + the 2% liquidity share to the fee flow");
         (uint256 c, uint256 j, uint256 f, uint256 se, uint256 l) = s.paid(USDG);
         assertEq(c + j + f + se + l, 10_000e6);
     }
