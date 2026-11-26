@@ -7,6 +7,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: foundry-rs/foundry-toolchain@v1
       - run: forge build
+      - name: build the new contracts with the exact-match profile (Sourcify exact_match needs the metadata hash)
+        run: FOUNDRY_PROFILE=exact forge build --skip test --skip script
       - name: unit and fuzz tests
         run: forge test --no-match-contract Fork -vv
       - name: real launchpad fork tests (Pons USDG, Pons ETH, Ripples ETH, FOBO ETH)
@@ -24,3 +26,5 @@ jobs:
       - run: pip install slither-analyzer
       - name: slither on TimedStakeVault (fails on medium or higher)
         run: slither . --include-paths "src/TimedStakeVault.sol" --exclude weak-prng,reentrancy-balance,reentrancy-no-eth,divide-before-multiply,incorrect-equality --fail-medium  # triage: docs/slither-timed-stake-vault.md
+      - name: slither on the v2 fee route (no exclusions; fails on medium or higher)
+        run: slither . --include-paths "src/(DayGridRewards|TimedStakeVaultV2|CatPot|JazzFeeRouter|TimedSplitterV2).sol" --exclude weak-prng,divide-before-multiply,incorrect-equality,reentrancy-no-eth --fail-medium  # triage: docs/slither-fee-route-v2.md

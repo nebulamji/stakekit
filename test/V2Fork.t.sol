@@ -133,6 +133,15 @@ contract V2ForkTest is Test {
         emit log_named_decimal_uint("city builder share (WETH)", cut, 18);
     }
 
+    /// Makes fresh tax on an ETH-paired Pons curve with a real buy, so the test does not depend on tax someone else left
+    /// there. Returns false if the curve no longer takes buys (the coin graduated): the caller skips with that reason.
+    function _ethBuy(address curve, address buyer) internal returns (bool) {
+        vm.deal(buyer, 1 ether);
+        vm.prank(buyer);
+        (bool ok,) = curve.call{value: 0.05 ether}(abi.encodeWithSignature("buy(uint256,uint256,address)", 0.05 ether, uint256(0), buyer));
+        return ok;
+    }
+
     function test_fork_ponsEthCoin() public {
         if (block.chainid != 4663) return;
         address coin = 0x53D38BA0C217CD4d1f74a36503731023Fcd7f358; // OVHIVE, on its Pons curve, paired with ETH
@@ -143,7 +152,8 @@ contract V2ForkTest is Test {
         assertEq(QStakeModule(va).quote(), WETH);
         vm.prank(creator);
         IPonsFactoryF(PONS_FACTORY).transferCreatorFeeRecipient(coin, sp);
-        // The tax already held in the curve is swept to the escrow for the current recipient, the splitter.
+        if (!_ethBuy(curve, makeAddr("eth buyer"))) { vm.skip(true); return; } // OVHIVE left its curve: nothing to sweep here
+        // The fresh tax in the curve is swept to the escrow for the current recipient, the splitter.
         vm.prank(sp);
         (bool ok,) = curve.call(abi.encodeWithSignature("sweepFees(uint256)", uint256(0)));
         assertTrue(ok, "sweep");

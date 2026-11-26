@@ -15,3 +15,8 @@ remappings = ["forge-std/=lib/forge-std/src/"]
 
 [rpc_endpoints]
 robinhood = "https://rpc.mainnet.chain.robinhood.com"
+
+# New contracts are built and verified with this profile, so Sourcify can match them exactly (metadata hash included).
+# The default profile keeps bytecode_hash = none for the vendored QStakeModule's reviewed creation-code hash.
+[profile.exact]
+bytecode_hash = "ipfs"

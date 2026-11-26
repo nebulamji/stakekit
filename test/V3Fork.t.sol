@@ -84,6 +84,15 @@ contract V3ForkTest is Test {
     address constant PONS_ESCROW = 0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e;
     address constant FOBO_HOOK = 0x0Af57F62982D03066ef917AcAd87F771c06528Ec;
 
+    /// Makes fresh tax on an ETH-paired Pons curve with a real buy, so the test does not depend on tax someone else left
+    /// there. Returns false if the curve no longer takes buys (the coin graduated): the caller skips with that reason.
+    function _ethBuy(address curve, address buyer) internal returns (bool) {
+        vm.deal(buyer, 1 ether);
+        vm.prank(buyer);
+        (bool ok,) = curve.call{value: 0.05 ether}(abi.encodeWithSignature("buy(uint256,uint256,address)", 0.05 ether, uint256(0), buyer));
+        return ok;
+    }
+
     function test_fork_v3_ponsEthCoin_routerSplits() public {
         if (block.chainid != 4663) return;
         address[] memory r = new address[](1);
@@ -100,6 +109,7 @@ contract V3ForkTest is Test {
         assertEq(router.bringerOf(va), bringer);
         vm.prank(creator);
         IPonsFactoryF(PONS_FACTORY).transferCreatorFeeRecipient(coin, sp);
+        if (!_ethBuy(curve, makeAddr("eth buyer"))) { vm.skip(true); return; } // the coin left its curve: nothing to sweep here
         vm.prank(sp);
         (bool ok,) = curve.call(abi.encodeWithSignature("sweepFees(uint256)", uint256(0)));
         assertTrue(ok, "sweep");
