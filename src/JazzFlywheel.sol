@@ -15,24 +15,27 @@ interface IPonsEscrowW {
     function claim() external returns (uint256);
 }
 
-/// @title JazzFlywheelSplitter
+/// @title JazzFlywheelSplitter (v3: the gas leg)
 /// @notice $JAZZ's creator-fee recipient, once 2906 points the fee stream here (after Pons hands it back). Anyone may
 /// `harvest()`: it claims what Pons's escrow holds for this contract and, in the same transaction, splits every
 /// asset it holds (USDG, $JAZZ, ETH, whether claimed or pushed):
 ///   80%  New Jazz City (2906), unchanged;
-///   20%  the flywheel, four ways: 35% City Jobs Pool (pays accepted work through City Jobs escrow),
-///        30% JazzFeeFlow (auctioned for $JAZZ that is burned), 25% Season Pool (the season's prizes: 5% of all
-///        fees, as published), 10% JazzLiquidityLock (liquidity locked in the $JAZZ/USDG pool for good).
-/// Of the whole stream: 80 / 7 / 6 / 5 / 2. ETH never goes to the liquidity lock (the pool is $JAZZ/USDG); its
-/// liquidity share goes to JazzFeeFlow. Rounding dust goes to 2906.
+///   20%  the flywheel: 6% City Jobs Pool (pays accepted work through City Jobs escrow), 5% JazzFeeFlow (auctioned
+///        for $JAZZ that is burned), 5% Season Pool (the season's prizes, as published), 2% JazzLiquidityLock
+///        (liquidity locked in the $JAZZ/USDG pool for good), 2% gas (KB 11-26: "take 1% out of city jobs pool and
+///        1% out of burn auction … = gas station"), paid to a JazzGasForwarder that keeps the City's agents running.
+/// ETH never goes to the liquidity lock (the pool is $JAZZ/USDG); its liquidity share goes to JazzFeeFlow. $JAZZ never
+/// goes to gas (gas is paid in ETH, and the City doesn't sell $JAZZ to pay it); its gas share goes to JazzFeeFlow and
+/// is burned. Rounding dust goes to 2906.
 /// No owner, no admin, no pause, no upgrade; recipients and shares are fixed at deployment.
 contract JazzFlywheelSplitter {
     uint256 internal constant BPS = 10_000;
     uint16 public constant CITY_BPS = 8_000;
-    uint16 public constant JOBS_BPS = 700; // 35% of 20%
-    uint16 public constant FEE_FLOW_BPS = 600; // 30% of 20%
-    uint16 public constant SEASON_BPS = 500; // 25% of 20%
-    uint16 public constant LIQUIDITY_BPS = 200; // 10% of 20%
+    uint16 public constant JOBS_BPS = 600; // was 700: 1% of fees moved to gas
+    uint16 public constant FEE_FLOW_BPS = 500; // was 600: 1% of fees moved to gas
+    uint16 public constant SEASON_BPS = 500;
+    uint16 public constant LIQUIDITY_BPS = 200;
+    uint16 public constant GAS_BPS = 200;
     address public constant ETH = address(0);
 
     IPonsEscrowW public immutable ESCROW;
@@ -43,12 +46,13 @@ contract JazzFlywheelSplitter {
     address public immutable FEE_FLOW;
     address public immutable SEASON_POOL;
     address public immutable LIQUIDITY;
+    address public immutable GAS;
 
-    /// @notice Everything split so far, per asset and leg (0 city, 1 jobs, 2 fee flow, 3 season, 4 liquidity).
-    mapping(address => uint256[5]) internal _paid;
+    /// @notice Everything split so far, per asset and leg (0 city, 1 jobs, 2 fee flow, 3 season, 4 liquidity, 5 gas).
+    mapping(address => uint256[6]) internal _paid;
     bool internal _locked;
 
-    event Split(address indexed asset, uint256 total, uint256 city, uint256 jobs, uint256 feeFlow, uint256 season, uint256 liquidity);
+    event Split(address indexed asset, uint256 total, uint256 city, uint256 jobs, uint256 feeFlow, uint256 season, uint256 liquidity, uint256 gas);
 
     error Reentrancy();
     error TransferFailed();
@@ -62,14 +66,16 @@ contract JazzFlywheelSplitter {
         address jobsPool,
         address feeFlow,
         address seasonPool,
-        address liquidity
+        address liquidity,
+        address gas
     ) {
         if (
             escrow == address(0) || usdg == address(0) || jazz == address(0) || city == address(0) || jobsPool == address(0)
-                || feeFlow == address(0) || seasonPool == address(0) || liquidity == address(0)
+                || feeFlow == address(0) || seasonPool == address(0) || liquidity == address(0) || gas == address(0)
         ) revert BadConfig();
         ESCROW = IPonsEscrowW(escrow);
         (USDG, JAZZ, CITY, JOBS_POOL, FEE_FLOW, SEASON_POOL, LIQUIDITY) = (usdg, jazz, city, jobsPool, feeFlow, seasonPool, liquidity);
+        GAS = gas;
     }
 
     receive() external payable {}
@@ -94,9 +100,13 @@ contract JazzFlywheelSplitter {
         eth = address(this).balance + ESCROW.balanceOf(address(this));
     }
 
-    function paid(address asset) external view returns (uint256 city, uint256 jobs, uint256 feeFlow, uint256 season, uint256 liquidity) {
-        uint256[5] memory p = _paid[asset];
-        return (p[0], p[1], p[2], p[3], p[4]);
+    function paid(address asset)
+        external
+        view
+        returns (uint256 city, uint256 jobs, uint256 feeFlow, uint256 season, uint256 liquidity, uint256 gas)
+    {
+        uint256[6] memory p = _paid[asset];
+        return (p[0], p[1], p[2], p[3], p[4], p[5]);
     }
 
     function _split(address asset) internal {
@@ -106,23 +116,30 @@ contract JazzFlywheelSplitter {
         uint256 flow = total * FEE_FLOW_BPS / BPS;
         uint256 season = total * SEASON_BPS / BPS;
         uint256 liq = total * LIQUIDITY_BPS / BPS;
+        uint256 gas = total * GAS_BPS / BPS;
         if (asset == ETH) {
             flow += liq;
             liq = 0;
         }
-        uint256 city = total - jobs - flow - season - liq;
-        uint256[5] storage p = _paid[asset];
+        if (asset == JAZZ) {
+            flow += gas; // never sell $JAZZ for gas: burn it instead
+            gas = 0;
+        }
+        uint256 city = total - jobs - flow - season - liq - gas;
+        uint256[6] storage p = _paid[asset];
         p[0] += city;
         p[1] += jobs;
         p[2] += flow;
         p[3] += season;
         p[4] += liq;
+        p[5] += gas;
         _send(asset, CITY, city);
         _send(asset, JOBS_POOL, jobs);
         _send(asset, FEE_FLOW, flow);
         _send(asset, SEASON_POOL, season);
         _send(asset, LIQUIDITY, liq);
-        emit Split(asset, total, city, jobs, flow, season, liq);
+        _send(asset, GAS, gas);
+        emit Split(asset, total, city, jobs, flow, season, liq, gas);
     }
 
     function _send(address asset, address to, uint256 amount) internal {

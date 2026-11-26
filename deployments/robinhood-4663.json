@@ -54,5 +54,33 @@
     "genesisDay": 20781,
     "sourcify": "partial match: source and bytecode match; bytecode_hash = none leaves no metadata hash to match exactly",
     "rules": "7-day funding epochs; activation at the start of day d+2; locks 0/30/60/90 days = 1x/1.25x/1.5x/2x; +10% seniority per full week to +50%; unstake request stops earning, withdraw after 7 days"
+  },
+  "JazzGasForwarder": {
+    "address": "0xf1c125d79CC03140659AB1b91cF40738C8ba8158",
+    "tx": "0xc52ea94f89d07382a0d7d97fe745312c5dc600a6ab6eb86d00426e7bf869a7e3",
+    "block": 123687190,
+    "deployer": "0x429A965Fc8B7Fc214A33e1eA0DE6ECE6df59A174",
+    "owner": "0xdFFe0CbE05cFF4978B781dA5F19ccf1ff0afc3C1 (JazzCats Safe: setTarget/setOwner only)",
+    "target": "0x429A965Fc8B7Fc214A33e1eA0DE6ECE6df59A174 (gas station v2)",
+    "sourcify": "match",
+    "note": "KB 11-26: 1% of fees from City Jobs + 1% from the burn auction = gas station. Permissionless forward(): ETH + USDG to the target, $JAZZ to JazzFeeFlow (burned)."
+  },
+  "JazzFlywheelSplitterV3": {
+    "address": "0x441124cFb969cD52a5b7eC704f5C0d197B3d1Ed7",
+    "tx": "0xedaca5fd5b2a8a23bf1b72e19e85692207ef26d4a3370abf5a2e4172ac5bfc46",
+    "block": 123687270,
+    "deployer": "0x429A965Fc8B7Fc214A33e1eA0DE6ECE6df59A174",
+    "legsBps": {
+      "city2906": 8000,
+      "cityJobsPool": 600,
+      "jazzFeeFlow": 500,
+      "seasonPool": 500,
+      "liquidityLock": 200,
+      "gasForwarder": 200
+    },
+    "rules": "$JAZZ gas share -> JazzFeeFlow (burned); ETH liquidity share -> JazzFeeFlow; dust -> 2906; ownerless",
+    "sourcify": "match",
+    "supersedes": "JazzFlywheelSplitter v2 0xaC9e6025b92DBB02EC0251dd8c72587de7ea35be (never the fee recipient)",
+    "feeRecipientSwitch": "pending: after Pons executes the filed takeover + one confirm, 2906 calls factory 0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e transferCreatorFeeRecipient($JAZZ, this)"
   }
 }
