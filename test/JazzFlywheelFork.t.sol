@@ -3,6 +3,7 @@ pragma solidity 0.8.26;
 
 import {Test, console2} from "forge-std/Test.sol";
 import {JazzFlywheelSplitter, JazzLiquidityLock, PoolKeyW, IPoolManagerW} from "../src/JazzFlywheel.sol";
+import {JazzGasForwarder} from "../src/JazzGasForwarder.sol";
 
 interface IERC20Y {
     function balanceOf(address) external view returns (uint256);
@@ -38,14 +39,19 @@ contract JazzFlywheelFork is Test {
     address constant FEE_FLOW = 0x338363c90595b8a35539c5F232108Cb4090f0d8e; // live JazzFeeFlow
     address constant SEASON_POOL = 0x9b35A148B9441Bd54c986c4B9e16ddA1715C2933;
 
+    address constant SAFE = 0xdFFe0CbE05cFF4978B781dA5F19ccf1ff0afc3C1; // JazzCats Safe: re-points the gas leg
+    address constant GAS_STATION = 0x429A965Fc8B7Fc214A33e1eA0DE6ECE6df59A174;
+
     address jobs = makeAddr("cityJobsPool");
     JazzLiquidityLock lock;
+    JazzGasForwarder gas;
     JazzFlywheelSplitter s;
 
     function setUp() public {
         if (block.chainid != 4663) vm.skip(true);
         lock = new JazzLiquidityLock();
-        s = new JazzFlywheelSplitter(ESCROW, USDG, JAZZ, CITY, jobs, FEE_FLOW, SEASON_POOL, address(lock));
+        gas = new JazzGasForwarder(USDG, JAZZ, FEE_FLOW, SAFE, GAS_STATION);
+        s = new JazzFlywheelSplitter(ESCROW, USDG, JAZZ, CITY, jobs, FEE_FLOW, SEASON_POOL, address(lock), address(gas));
     }
 
     function _fund(address token, address to, uint256 amt) internal {
@@ -90,22 +96,25 @@ contract JazzFlywheelFork is Test {
         vm.store(live, bytes32(uint256(1)), bytes32(0)); // the flywheel's reentrancy flag slot
         uint256 held = _bal(USDG, live);
         uint256 total = credited + held;
-        uint256[5] memory before = [_bal(USDG, CITY), _bal(USDG, jobs), _bal(USDG, FEE_FLOW), _bal(USDG, SEASON_POOL), _bal(USDG, address(lock))];
+        uint256[6] memory before = [_bal(USDG, CITY), _bal(USDG, jobs), _bal(USDG, FEE_FLOW), _bal(USDG, SEASON_POOL), _bal(USDG, address(lock)), _bal(USDG, address(gas))];
         JazzFlywheelSplitter(payable(live)).harvest();
         assertEq(IEscrowY(ESCROW).balanceOfToken(live, USDG), 0, "claimed from the escrow");
-        uint256[5] memory got = [
+        uint256[6] memory got = [
             _bal(USDG, CITY) - before[0],
             _bal(USDG, jobs) - before[1],
             _bal(USDG, FEE_FLOW) - before[2],
             _bal(USDG, SEASON_POOL) - before[3],
-            _bal(USDG, address(lock)) - before[4]
+            _bal(USDG, address(lock)) - before[4],
+            _bal(USDG, address(gas)) - before[5]
         ];
         console2.log("real credited USDG (micro) split", total);
-        assertEq(got[1], total * 700 / 10_000, "7% City Jobs Pool");
-        assertEq(got[2], total * 600 / 10_000, "6% JazzFeeFlow");
+        assertEq(got[1], total * 600 / 10_000, "6% City Jobs Pool");
+        assertEq(got[2], total * 500 / 10_000, "5% JazzFeeFlow");
         assertEq(got[3], total * 500 / 10_000, "5% Season Pool");
         assertEq(got[4], total * 200 / 10_000, "2% liquidity lock");
-        assertEq(got[0] + got[1] + got[2] + got[3] + got[4], total, "80% + dust to 2906");
+        assertEq(got[5], total * 200 / 10_000, "2% gas leg");
+        assertGe(got[0], total * 8_000 / 10_000, "80% to 2906");
+        assertEq(got[0] + got[1] + got[2] + got[3] + got[4] + got[5], total, "80% + dust to 2906");
     }
 
     function test_pushedAssetsSplitToo_ethSkipsLiquidity() public {
@@ -114,13 +123,19 @@ contract JazzFlywheelFork is Test {
         vm.deal(address(s), 1 ether);
         uint256 flowEth = FEE_FLOW.balance;
         s.harvest();
-        assertEq(_bal(USDG, jobs), 700e6);
+        assertEq(_bal(USDG, jobs), 600e6);
         assertEq(_bal(USDG, SEASON_POOL) >= 500e6, true);
+        assertEq(_bal(USDG, address(gas)), 200e6, "2% of USDG to the gas leg");
         assertEq(_bal(JAZZ, address(lock)), 20_000e18, "2% of $JAZZ to the lock");
+        assertEq(_bal(JAZZ, address(gas)), 0, "no $JAZZ to gas");
         assertEq(address(lock).balance, 0, "no ETH to the lock");
-        assertEq(FEE_FLOW.balance - flowEth, 0.08 ether, "ETH: 6% + the 2% liquidity share to the fee flow");
-        (uint256 c, uint256 j, uint256 f, uint256 se, uint256 l) = s.paid(USDG);
-        assertEq(c + j + f + se + l, 10_000e6);
+        assertEq(address(gas).balance, 0.02 ether, "ETH: 2% to the gas leg");
+        assertEq(FEE_FLOW.balance - flowEth, 0.07 ether, "ETH: 5% + the 2% liquidity share to the fee flow");
+        (uint256 c, uint256 j, uint256 f, uint256 se, uint256 l, uint256 g) = s.paid(USDG);
+        assertEq(c + j + f + se + l + g, 10_000e6);
+        (,, uint256 fj,,, uint256 gj) = s.paid(JAZZ);
+        assertEq(gj, 0);
+        assertEq(fj, 70_000e18, "$JAZZ: 5% fee flow + the 2% gas share, burned");
     }
 
     function test_harvestWithNothingIsANoOp() public {
@@ -188,7 +203,7 @@ contract JazzFlywheelFork is Test {
         _fund(USDG, address(s), 10_000e6);
         s.harvest();
         uint256 basket = _bal(USDG, FEE_FLOW);
-        assertGe(basket, 600e6);
+        assertGe(basket, 500e6);
         // a bidder burns $JAZZ for the basket the flywheel filled
         address bidder = makeAddr("bidder");
         _fund(JAZZ, bidder, 5_000_000e18);
@@ -205,5 +220,51 @@ contract JazzFlywheelFork is Test {
         vm.stopPrank();
         assertTrue(ok, "bid cleared");
         assertEq(_bal(USDG, bidder), basket);
+    }
+
+    // ---- the gas leg ----------------------------------------------------------------------------------------------------
+    function test_gasLeg_forwardsEthAndUsdgToTheGasStation_burnsAnyJazz() public {
+        _fund(USDG, address(s), 10_000e6);
+        vm.deal(address(s), 1 ether);
+        s.harvest();
+        _fund(JAZZ, address(gas), 1_000e18); // pushed $JAZZ never pays for gas
+        uint256 eth0 = GAS_STATION.balance;
+        uint256 usdg0 = _bal(USDG, GAS_STATION);
+        uint256 flowJ0 = _bal(JAZZ, FEE_FLOW);
+        vm.prank(makeAddr("anyone"));
+        gas.forward();
+        assertEq(GAS_STATION.balance - eth0, 0.02 ether, "2% of ETH");
+        assertEq(_bal(USDG, GAS_STATION) - usdg0, 200e6, "2% of USDG");
+        assertEq(_bal(JAZZ, FEE_FLOW) - flowJ0, 1_000e18, "$JAZZ to the burn");
+        assertEq(address(gas).balance + _bal(USDG, address(gas)) + _bal(JAZZ, address(gas)), 0, "nothing left behind");
+    }
+
+    function test_gasLeg_onlyTheSafeRepoints() public {
+        address next = makeAddr("gasStationV3");
+        vm.expectRevert(JazzGasForwarder.NotOwner.selector);
+        gas.setTarget(next);
+        vm.prank(CITY);
+        vm.expectRevert(JazzGasForwarder.NotOwner.selector);
+        gas.setTarget(next);
+        vm.prank(SAFE);
+        gas.setTarget(next);
+        assertEq(gas.target(), next);
+        _fund(USDG, address(gas), 5e6);
+        gas.forward();
+        assertEq(_bal(USDG, next), 5e6, "forwards to the new target");
+        vm.prank(SAFE);
+        vm.expectRevert(JazzGasForwarder.BadConfig.selector);
+        gas.setTarget(address(0));
+    }
+
+    function test_gasLeg_otherTokensGoToGas_jazzToBurn() public {
+        _fund(USDG, address(gas), 1e6);
+        gas.forwardToken(USDG);
+        assertEq(_bal(USDG, GAS_STATION) >= 1e6, true);
+        _fund(JAZZ, address(gas), 7e18);
+        uint256 f0 = _bal(JAZZ, FEE_FLOW);
+        gas.forwardToken(JAZZ);
+        assertEq(_bal(JAZZ, FEE_FLOW) - f0, 7e18);
+        gas.forwardToken(USDG); // nothing held now: a no-op
     }
 }
