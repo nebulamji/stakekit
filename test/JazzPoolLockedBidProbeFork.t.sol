@@ -123,13 +123,16 @@ contract JazzPoolLockedBidProbeFork is Test {
         emit log_named_int("range lower tick", lower);
         emit log_named_int("range upper tick", upper);
 
-        // 1. size the position: a trial add, then scale to 1,000 USDG (amount1 is linear in liquidity)
+        // 1. size the position: a trial add, quoted and then undone (Codex 11-28: it never spends the final budget), then
+        // the real add at ≈900 USDG (amount1 is linear in liquidity)
+        uint256 snap = vm.snapshotState();
         (int256 d0,) = lp.modify(ModifyLiquidityParams(lower, upper, 1e18, bytes32(0)));
         assertEq(int128(d0 >> 128), 0, "single-sided: no $JAZZ needed below the price");
         uint256 usdgPerUnit = uint256(uint128(-int128(d0)));
-        int256 L = int256(1e18 * 900e6 / usdgPerUnit) - 1e18; // total ≈ 900 USDG including the trial add
+        vm.revertToState(snap);
+        int256 L = int256(1e18 * 900e6 / usdgPerUnit);
         (int256 d1,) = lp.modify(ModifyLiquidityParams(lower, upper, L, bytes32(0)));
-        uint256 usdgIn = uint256(uint128(-int128(d1))) + usdgPerUnit;
+        uint256 usdgIn = uint256(uint128(-int128(d1)));
         emit log_named_uint("an outside address added USDG (6dp) to the range", usdgIn);
 
         // 2. the price falls through the range: an outside seller sells $JAZZ (zeroForOne)
@@ -147,7 +150,7 @@ contract JazzPoolLockedBidProbeFork is Test {
         assertEq(fees, 0, "LP fee 0: the position earns nothing");
 
         // 4. what the position holds now (test only: a locked position would never be removed)
-        (int256 out,) = lp.modify(ModifyLiquidityParams(lower, upper, -(L + 1e18), bytes32(0)));
+        (int256 out,) = lp.modify(ModifyLiquidityParams(lower, upper, -L, bytes32(0)));
         emit log_named_int("the position now holds $JAZZ (18dp)", int128(out >> 128));
         emit log_named_int("the position now holds USDG (6dp)", int128(out));
         assertGt(int128(out >> 128), 0, "its USDG bought $JAZZ as the price fell through it");

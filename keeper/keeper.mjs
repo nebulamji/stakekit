@@ -6,6 +6,11 @@
 //
 // Env: STAKEKIT_RPC (default Robinhood Chain), STAKEKIT_STATE (last-run times), STAKEKIT_LOG, HARVEST_EVERY_H (6),
 // BUILDER_EVERY_H (24), DRY=1 (read and log, send nothing). Every run is one pass; schedule it (cron every 30 min).
+// FLYWHEEL=<splitter>:<router>[,…] adds $JAZZ's flywheel (JazzRevenueRouter config A): a StakeSplitterV2 deployed
+// directly (not through a factory, so not discovered above) whose 20% goes to the router. Each pass harvests the splitter
+// when fees wait for it, then calls the router's harvest() when it holds new funds, or holds USDG for the auction while
+// FeeFlow runs a live epoch it hasn't released a tranche into yet (so held USDG goes out after an auction restarts even
+// with no new fees). The router's sync() is a no-op on purpose: the splitter's harvest never depends on the router.
 import {execFileSync} from 'node:child_process';
 import {readFileSync, writeFileSync, appendFileSync, existsSync} from 'node:fs';
 import {homedir} from 'node:os';
@@ -63,6 +68,30 @@ function send(key, to, sig, ...args) {
   return out.split('\n').find(l => l.startsWith('transactionHash'))?.split(/\s+/)[1];
 }
 
+const FLYWHEEL = (process.env.FLYWHEEL || '').split(',').filter(Boolean).map(p => {
+  const [splitter, router] = p.split(':').map(x => x.trim().toLowerCase());
+  if (!/^0x[0-9a-f]{40}$/.test(splitter || '') || !/^0x[0-9a-f]{40}$/.test(router || '')) throw Error(`FLYWHEEL entry "${p}": want <splitter>:<router>`);
+  return {splitter, router};
+});
+const ETH = '0x0000000000000000000000000000000000000000';
+const balanceOf = async (token, who) => token === ETH ? BigInt(await eth('eth_getBalance', [who, 'latest'])) : words(await call(token, '0x70a08231' + padA(who)))[0] ?? 0n;
+
+// Why the router should run now, or null: new funds above what it holds for the auction, or a live FeeFlow epoch with
+// held USDG and no tranche released into it yet (the router itself checks the rest: first half, deposit cleared, cap).
+async function routerDue(router) {
+  const usdg = addr(words(await call(router, '0xf5b91b7b'))[0]), jazz = addr(words(await call(router, '0x1fc97f07'))[0]);
+  for (const t of [usdg, jazz, ETH]) {
+    const held = words(await call(router, '0x3fff2375' + padA(t)))[0] ?? 0n; // heldForBasket(t)
+    if ((await balanceOf(t, router)) > held) return `new ${t === ETH ? 'ETH' : t === usdg ? 'USDG' : '$JAZZ'}`;
+  }
+  const held = words(await call(router, '0x3fff2375' + padA(usdg)))[0] ?? 0n;
+  if (held === 0n || (words(await call(router, '0xda307ae0'))[0] ?? 1n) !== 0n) return null; // nothing held, or at the floor
+  const ff = addr(words(await call(router, '0xac89b56b'))[0]);
+  const epoch = words(await call(ff, '0xc9ae5e0c'))[0] ?? 0n; // getSlot0().epochId
+  const released = words(await call(router, '0xbbeca674' + padA(usdg)))[0] ?? 0n; // releasedEpoch(USDG) = epochId + 1
+  return released !== epoch + 1n ? 'held USDG, live epoch without a tranche' : null;
+}
+
 const keyFile = process.env.STAKEKIT_KEY_FILE;
 if (!DRY && !keyFile) { console.error('Set STAKEKIT_KEY_FILE (or DRY=1).'); process.exit(1); }
 const key = DRY ? null : JSON.parse(readFileSync(keyFile.replace(/^~/, homedir()), 'utf8')).privateKey;
@@ -92,6 +121,16 @@ try {
     }
     state[s.splitter] = h;
   }
-  if (!acted) log(`idle: ${list.length} splitters`);
+  for (const f of FLYWHEEL) {
+    const h = state[f.splitter] || {};
+    if (now - (h.harvest || 0) >= HARVEST_MS && (await waiting({ver: 'v2', splitter: f.splitter})) > 0n) {
+      log(`flywheel harvest splitter ${f.splitter} ${send(key, f.splitter, 'harvest()')}`);
+      h.harvest = now; acted++;
+    }
+    state[f.splitter] = h;
+    const why = await routerDue(f.router);
+    if (why) { log(`flywheel harvest router ${f.router} (${why}) ${send(key, f.router, 'harvest()')}`); acted++; }
+  }
+  if (!acted) log(`idle: ${list.length} splitters${FLYWHEEL.length ? ` + ${FLYWHEEL.length} flywheel` : ''}`);
   if (!DRY) writeFileSync(STATE, JSON.stringify(state)); // a dry run never marks anything done
 } catch (e) { log(`error: ${e.message.split('\n')[0]}`); process.exitCode = 1; }

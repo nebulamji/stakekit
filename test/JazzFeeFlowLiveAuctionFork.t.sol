@@ -61,10 +61,11 @@ contract JazzFeeFlowLiveAuctionFork is Test {
 
     function test_liveParams_andTheFloorTrap() public {
         if (block.chainid != 4663) return;
-        // measured on the never-auctioned live FeeFlow (11-28); once a real auction runs, that state is gone (Codex 11-28)
-        if (FF.auctions() != 0) vm.skip(true, "FeeFlow has auctioned since the 11-28 measurement");
-        deal(USDG, address(FF), 0); // the basket these numbers assume: empty (Codex 11-28, round 3)
-        assertEq(FF.auctions(), 0, "never auctioned");
+        // the state these numbers assume, set explicitly so the test keeps running after live sales (Codex 11-28):
+        // the current epoch past its period (at the floor) and an empty USDG basket
+        vm.warp(block.timestamp + FF.EPOCH_PERIOD() + 1);
+        deal(USDG, address(FF), 0);
+        uint256 auctions0 = FF.auctions(); // compare changes from the fork's counters, not absolute values
         assertEq(FF.EPOCH_PERIOD(), 1 days);
         assertEq(FF.FLOOR_PRICE(), 1_000e18);
         assertEq(FF.MIN_INIT_PRICE(), 1_000_000e18);
@@ -81,6 +82,7 @@ contract JazzFeeFlowLiveAuctionFork is Test {
         assertEq(paid, 1_000e18, "95 USDG cleared for 1,000 $JAZZ");
         assertEq(got, 95e6);
         assertEq(FF.totalBurned() - burned0, paid, "totalBurned moves by the bid");
+        assertEq(FF.auctions() - auctions0, 1, "one auction ran");
         assertEq(supply - IERC20L(JAZZ).totalSupply(), paid, "total supply fell by the bid");
         (, uint256 init,) = FF.getSlot0();
         assertEq(init, 1_000_000e18, "the next epoch starts at the 1M $JAZZ minimum");
@@ -90,9 +92,10 @@ contract JazzFeeFlowLiveAuctionFork is Test {
     /// Then each day's basket clears when the falling price meets what a bidder thinks the basket is worth.
     function test_seedFirst_thenDailyBaskets() public {
         if (block.chainid != 4663) return;
-        // measured on the never-auctioned live FeeFlow (11-28); once a real auction runs, that state is gone (Codex 11-28)
-        if (FF.auctions() != 0) vm.skip(true, "FeeFlow has auctioned since the 11-28 measurement");
-        deal(USDG, address(FF), 0); // the basket these numbers assume: empty (Codex 11-28, round 3)
+        // the state these numbers assume, set explicitly so the test keeps running after live sales (Codex 11-28):
+        // the current epoch past its period (at the floor) and an empty USDG basket
+        vm.warp(block.timestamp + FF.EPOCH_PERIOD() + 1);
+        deal(USDG, address(FF), 0);
         _deposit(0.01e6); // the seed
         (uint256 seedPaid,) = _bid();
         assertEq(seedPaid, 1_000e18);
