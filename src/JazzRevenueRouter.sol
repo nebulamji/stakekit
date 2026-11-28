@@ -10,6 +10,7 @@ interface IFeeFlowR {
     function getPrice() external view returns (uint256);
     function FLOOR_PRICE() external view returns (uint256);
     function burnHeld() external returns (uint256);
+    function getSlot0() external view returns (uint16 epochId, uint256 initPrice, uint256 startTime);
 }
 
 /// Pons's creator-fee escrow (the surface JazzFlywheelSplitter v3 claims from).
@@ -32,9 +33,12 @@ interface IPonsEscrowR {
 ///
 /// Two guards on the basket, both from the 11-28 fork run on the live JazzFeeFlow (a stale auction sold a 95 USDG basket
 /// for its 1,000 $JAZZ floor):
-/// - Floor guard: while the auction sits at its floor, only a small seed (in `seedToken`, once) goes to the basket and
-///   the rest is held; a bidder taking the seed restarts the auction at its minimum start price.
-/// - Drip: once the auction is live, the held basket share goes out linearly over DRIP_PERIOD.
+/// - Floor guard: while the auction sits at its floor, only a small seed goes to the basket (topped up to `seed` in
+///   `seedToken`, never past it) and the rest is held; a bidder taking the seed restarts the auction at its minimum
+///   start price.
+/// - One tranche per auction (Codex 11-28): while the auction is live, RELEASE_BPS of the held share goes to the basket
+///   at most once per FeeFlow epoch. An epoch ends only when a bidder buys, so time at the floor, a stalled auction or
+///   the number of flushes never releases more, and an unsold tranche is the most that can ride down to the floor.
 /// No LP leg (the fork showed a locked bid is a standing City buy of $JAZZ with no LP fees). Rounding dust goes to leg 0.
 /// No owner, no admin, no upgrade, no withdraw.
 contract JazzRevenueRouter {
@@ -56,13 +60,13 @@ contract JazzRevenueRouter {
     address public immutable jazz;
     address public immutable seedToken;
     uint256 public immutable seed;
-    uint256 public immutable DRIP_PERIOD;
+    uint256 public immutable RELEASE_BPS;
     IPonsEscrowR public immutable escrow; // zero when the router sits behind another splitter's leg
     address public immutable usdg;
 
     Leg[] internal _legs;
     mapping(address token => uint256) public heldForBasket;
-    mapping(address token => uint256) public dripFrom;
+    mapping(address token => uint256) public releasedEpoch; // FeeFlow epochId + 1 of the last tranche, per asset
     mapping(address token => mapping(uint256 leg => uint256)) public paid; // per asset and leg, for the books
     uint256 private locked = 1;
 
@@ -70,8 +74,9 @@ contract JazzRevenueRouter {
 
     error RouterRefused(uint8 why); // 1 construction, 3 transfer, 4 reentry
 
-    constructor(Leg[] memory legs_, IFeeFlowR feeFlow_, address jazz_, address usdg_, uint256 seed_, uint256 dripPeriod_, IPonsEscrowR escrow_) {
-        if (address(feeFlow_).code.length == 0 || jazz_.code.length == 0 || usdg_.code.length == 0 || seed_ == 0 || dripPeriod_ == 0
+    constructor(Leg[] memory legs_, IFeeFlowR feeFlow_, address jazz_, address usdg_, uint256 seed_, uint256 releaseBps_, IPonsEscrowR escrow_) {
+        if (address(feeFlow_).code.length == 0 || jazz_.code.length == 0 || usdg_.code.length == 0 || seed_ == 0 || releaseBps_ == 0
+                || releaseBps_ > BPS
                 || legs_.length < 2 || legs_.length > 8) revert RouterRefused(1);
         uint256 sum;
         uint256 burns;
@@ -91,7 +96,7 @@ contract JazzRevenueRouter {
         usdg = usdg_;
         seedToken = usdg_;
         seed = seed_;
-        DRIP_PERIOD = dripPeriod_;
+        RELEASE_BPS = releaseBps_;
         escrow = escrow_;
     }
 
@@ -159,16 +164,20 @@ contract JazzRevenueRouter {
             held += toBasketNew;
             floor = atFloor();
             if (floor) {
-                if (token == seedToken && IERC20R(token).balanceOf(address(feeFlow)) < seed) toBasket = held < seed ? held : seed;
-                dripFrom[token] = block.timestamp;
-            } else {
-                uint256 from = dripFrom[token];
-                if (from == 0) {
-                    dripFrom[token] = block.timestamp; // the first live flush starts the clock
-                } else {
-                    uint256 elapsed = block.timestamp - from;
-                    toBasket = elapsed >= DRIP_PERIOD ? held : held * elapsed / DRIP_PERIOD;
-                    if (toBasket != 0) dripFrom[token] = block.timestamp;
+                if (token == seedToken) {
+                    uint256 bal = IERC20R(token).balanceOf(address(feeFlow));
+                    if (bal < seed) {
+                        uint256 top = seed - bal; // never past the seed (Codex 11-28)
+                        toBasket = held < top ? held : top;
+                    }
+                }
+            } else if (held != 0) {
+                (uint16 e,,) = feeFlow.getSlot0();
+                uint256 mark = uint256(e) + 1;
+                if (releasedEpoch[token] != mark) {
+                    toBasket = held * RELEASE_BPS / BPS;
+                    if (toBasket == 0) toBasket = held;
+                    releasedEpoch[token] = mark;
                 }
             }
             held -= toBasket;

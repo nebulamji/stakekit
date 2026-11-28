@@ -49,6 +49,7 @@ contract JazzRevenueRouterFork is Test {
     address constant PONS_OWNER = 0x263ed295dAFaE1d9AAdD6E56c4B6F9f38eE019Dd; // its owner (timelocked recipient changes)
     address constant WETH = 0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73; // the live splitter 0x6cF1…57A2's weth()
     uint256 constant SEED = 0.2e6;
+    uint256 constant RELEASE = 1000; // one tranche per FeeFlow epoch: 10% of the held basket share
     // Cat compute (laptop 11-28 04:0xZ): house v2, which pays the house Cats' Orbio/Texel/BrainChain costs. USDG/ETH only.
     address constant compute = 0xFf122DFEC6029510aA36996ec6f5A67c84d75bDB;
     address bidder = makeAddr("outsideBidder");
@@ -76,7 +77,7 @@ contract JazzRevenueRouterFork is Test {
         l[2] = _leg(SEASON_POOL, 2500, JazzRevenueRouter.Kind.PLAIN);
         l[3] = _leg(GAS, 1000, JazzRevenueRouter.Kind.NO_JAZZ);
         l[4] = _leg(compute, 1000, JazzRevenueRouter.Kind.NO_JAZZ);
-        return new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, 1 days, IPonsEscrowR(address(0)));
+        return new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, IPonsEscrowR(address(0)));
     }
 
     /// Config B (an alternative, not the deploy config): the whole fee recipient, 2906's 80% plus the flywheel legs summing
@@ -89,7 +90,7 @@ contract JazzRevenueRouterFork is Test {
         l[3] = _leg(SEASON_POOL, 500, JazzRevenueRouter.Kind.PLAIN);
         l[4] = _leg(GAS, 200, JazzRevenueRouter.Kind.NO_JAZZ);
         l[5] = _leg(compute, 200, JazzRevenueRouter.Kind.NO_JAZZ);
-        return new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, 1 days, IPonsEscrowR(ESCROW));
+        return new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, IPonsEscrowR(ESCROW));
     }
 
     function _bal(address t, address who) internal view returns (uint256) {
@@ -119,12 +120,64 @@ contract JazzRevenueRouterFork is Test {
         assertEq(r.heldForBasket(USDG), 250_000_000 - SEED, "at the floor, only the seed goes to the basket");
         assertEq(r.paid(USDG, 1), SEED);
         assertEq(300_000_001 + 250_000_000 + 100_000_000 + 100_000_000 + SEED + r.heldForBasket(USDG), 1_000_000_001, "nothing lost");
-        // a bidder takes the seed; the auction restarts; the held basket drips out
+        // a bidder takes the seed; the auction restarts; one tranche of the held share goes to the basket
         _bid();
         assertFalse(r.atFloor());
-        vm.warp(block.timestamp + 12 hours);
         r.flush(USDG);
-        assertEq(r.heldForBasket(USDG), (250_000_000 - SEED) - (250_000_000 - SEED) * 12 hours / 1 days, "half released after 12 h");
+        uint256 held = 250_000_000 - SEED;
+        assertEq(r.heldForBasket(USDG), held - held * RELEASE / 10_000, "one tranche per auction");
+    }
+
+    /// Codex 11-28 (P1 x2, P2): one tranche per FeeFlow epoch. Days at the floor release nothing; the restart after a
+    /// long stall releases ONE tranche, not the backlog; more flushes in the same epoch release nothing; when nobody
+    /// buys, the unsold tranche is the most that reaches the floor, and nothing more goes until a bidder buys.
+    function test_A_oneTranchePerAuction_stall_flushCount_floor() public {
+        if (block.chainid != 4663) return;
+        JazzRevenueRouter r = _routerA();
+        vm.prank(forwarder);
+        IERC20RT(USDG).transfer(address(r), 1_000e6); // a 250 USDG basket share
+        r.flush(USDG);
+        uint256 held = r.heldForBasket(USDG);
+        assertEq(held, 250e6 - SEED, "at the floor only the seed went");
+        vm.warp(block.timestamp + 10 days);
+        r.flush(USDG);
+        assertEq(r.heldForBasket(USDG), held, "ten days at the floor release nothing");
+        _bid(); // a bidder takes the seed: a new, live epoch
+        assertFalse(r.atFloor());
+        r.flush(USDG);
+        uint256 tranche = held * RELEASE / 10_000;
+        assertEq(r.heldForBasket(USDG), held - tranche, "the restart after a long stall releases one tranche, not the backlog");
+        assertEq(_bal(USDG, FEE_FLOW), tranche);
+        vm.warp(block.timestamp + 6 hours);
+        r.flush(USDG);
+        vm.warp(block.timestamp + 6 hours);
+        r.flush(USDG);
+        assertEq(r.heldForBasket(USDG), held - tranche, "more flushes in the same epoch release nothing");
+        vm.warp(block.timestamp + 1 days); // nobody bought: the price reaches the floor
+        assertTrue(r.atFloor());
+        r.flush(USDG);
+        assertEq(r.heldForBasket(USDG), held - tranche, "at the floor with an unsold tranche >= seed: nothing more goes");
+        assertEq(_bal(USDG, FEE_FLOW), tranche, "the most that can clear at the floor is one tranche");
+        _bid(); // the next bidder takes it; the next live epoch gets the next tranche
+        r.flush(USDG);
+        uint256 rest = held - tranche;
+        assertEq(r.heldForBasket(USDG), rest - rest * RELEASE / 10_000, "the next tranche, one per epoch");
+    }
+
+    /// Codex 11-28 (P2): when FeeFlow already holds part of a seed, the floor top-up brings it to the seed, never past it.
+    function test_A_floorTopUp_neverPastTheSeed() public {
+        if (block.chainid != 4663) return;
+        JazzRevenueRouter r = _routerA();
+        deal(USDG, FEE_FLOW, SEED / 2);
+        vm.prank(forwarder);
+        IERC20RT(USDG).transfer(address(r), 1_000e6);
+        r.flush(USDG);
+        assertEq(_bal(USDG, FEE_FLOW), SEED, "topped up to the seed");
+        assertEq(r.heldForBasket(USDG), 250e6 - SEED / 2, "the rest is held");
+        vm.prank(forwarder);
+        IERC20RT(USDG).transfer(address(r), 1_000e6);
+        r.flush(USDG);
+        assertEq(_bal(USDG, FEE_FLOW), SEED, "a full seed is never topped up again");
     }
 
     function test_A_jazz_basketGasComputeShares_areBurned() public {
@@ -242,13 +295,18 @@ contract JazzRevenueRouterFork is Test {
         l[0] = _leg(CITY, 5000, JazzRevenueRouter.Kind.PLAIN);
         l[1] = _leg(FEE_FLOW, 4999, JazzRevenueRouter.Kind.BURN);
         vm.expectRevert(abi.encodeWithSelector(JazzRevenueRouter.RouterRefused.selector, uint8(1)));
-        new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, 1 days, IPonsEscrowR(address(0))); // sums to 9,999
+        new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, IPonsEscrowR(address(0))); // sums to 9,999
         l[1] = _leg(CITY, 5000, JazzRevenueRouter.Kind.BURN);
         vm.expectRevert(abi.encodeWithSelector(JazzRevenueRouter.RouterRefused.selector, uint8(1)));
-        new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, 1 days, IPonsEscrowR(address(0))); // burn leg isn't FeeFlow
+        new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, IPonsEscrowR(address(0))); // burn leg isn't FeeFlow
         l[1] = _leg(JOBS_POOL, 5000, JazzRevenueRouter.Kind.PLAIN);
         vm.expectRevert(abi.encodeWithSelector(JazzRevenueRouter.RouterRefused.selector, uint8(1)));
-        new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, 1 days, IPonsEscrowR(address(0))); // no burn leg
+        new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, IPonsEscrowR(address(0))); // no burn leg
+        l[1] = _leg(FEE_FLOW, 5000, JazzRevenueRouter.Kind.BURN);
+        vm.expectRevert(abi.encodeWithSelector(JazzRevenueRouter.RouterRefused.selector, uint8(1)));
+        new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, 10_001, IPonsEscrowR(address(0))); // tranche > 100%
+        vm.expectRevert(abi.encodeWithSelector(JazzRevenueRouter.RouterRefused.selector, uint8(1)));
+        new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, 0, IPonsEscrowR(address(0))); // no tranche
     }
 
     function test_ownerless() public {

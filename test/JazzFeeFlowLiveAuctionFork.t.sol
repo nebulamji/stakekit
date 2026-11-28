@@ -61,6 +61,8 @@ contract JazzFeeFlowLiveAuctionFork is Test {
 
     function test_liveParams_andTheFloorTrap() public {
         if (block.chainid != 4663) return;
+        // measured on the never-auctioned live FeeFlow (11-28); once a real auction runs, that state is gone (Codex 11-28)
+        if (FF.auctions() != 0) vm.skip(true, "FeeFlow has auctioned since the 11-28 measurement");
         assertEq(FF.auctions(), 0, "never auctioned");
         assertEq(FF.EPOCH_PERIOD(), 1 days);
         assertEq(FF.FLOOR_PRICE(), 1_000e18);
@@ -71,12 +73,13 @@ contract JazzFeeFlowLiveAuctionFork is Test {
         // The trap: a 95 USDG basket (Option A's daily burn leg) goes for the floor price.
         _deposit(95e6);
         uint256 supply = IERC20L(JAZZ).totalSupply();
+        uint256 burned0 = FF.totalBurned(); // live burns (burnHeld) move it; compare the change only (Codex 11-28)
         (uint256 paid, uint256 got) = _bid();
         emit log_named_uint("first basket USDG (6dp)", got);
         emit log_named_uint("first basket paid in $JAZZ (18dp), burned", paid);
         assertEq(paid, 1_000e18, "95 USDG cleared for 1,000 $JAZZ");
         assertEq(got, 95e6);
-        assertEq(FF.totalBurned(), paid, "totalBurned moves");
+        assertEq(FF.totalBurned() - burned0, paid, "totalBurned moves by the bid");
         assertEq(supply - IERC20L(JAZZ).totalSupply(), paid, "total supply fell by the bid");
         (, uint256 init,) = FF.getSlot0();
         assertEq(init, 1_000_000e18, "the next epoch starts at the 1M $JAZZ minimum");
@@ -86,6 +89,8 @@ contract JazzFeeFlowLiveAuctionFork is Test {
     /// Then each day's basket clears when the falling price meets what a bidder thinks the basket is worth.
     function test_seedFirst_thenDailyBaskets() public {
         if (block.chainid != 4663) return;
+        // measured on the never-auctioned live FeeFlow (11-28); once a real auction runs, that state is gone (Codex 11-28)
+        if (FF.auctions() != 0) vm.skip(true, "FeeFlow has auctioned since the 11-28 measurement");
         _deposit(0.01e6); // the seed
         (uint256 seedPaid,) = _bid();
         assertEq(seedPaid, 1_000e18);
