@@ -78,7 +78,7 @@ const ETH = '0x0000000000000000000000000000000000000000';
 const balanceOf = async (token, who) => token === ETH ? BigInt(await eth('eth_getBalance', [who, 'latest'])) : words(await call(token, '0x70a08231' + padA(who)))[0] ?? 0n;
 
 // Why the router should run now, or null. It mirrors the router's own rules so a pass never pays for a no-op:
-// new funds above what it holds for the auction; at the floor, a seed refill (FeeFlow holds less USDG than seed());
+// new funds above what it holds for the auction; at the floor, a top-up (FeeFlow holds less USDG than floorTarget(held));
 // in a live epoch, a tranche the router would release (no tranche yet this epoch, the first half of the epoch, and a buy
 // has taken the router's last deposit).
 async function routerDue(router) {
@@ -92,8 +92,8 @@ async function routerDue(router) {
   const ff = addr(words(await call(router, '0xac89b56b'))[0]);
   const ffUsdg = await balanceOf(usdg, ff);
   if ((words(await call(router, '0xda307ae0'))[0] ?? 1n) !== 0n) { // atFloor()
-    const seed = words(await call(router, '0x7d94792a'))[0] ?? 0n; // seed()
-    return ffUsdg < seed ? 'seed refill at the floor' : null;
+    const target = words(await call(router, '0xbdaa0254' + pad(held)))[0] ?? 0n; // floorTarget(held)
+    return ffUsdg < target ? 'restart basket top-up at the floor' : null;
   }
   const [epoch, , start] = words(await call(ff, '0xc9ae5e0c')); // getSlot0(): epochId, initPrice, startTime
   const released = words(await call(router, '0xbbeca674' + padA(usdg)))[0] ?? 0n; // releasedEpoch(USDG) = epochId + 1

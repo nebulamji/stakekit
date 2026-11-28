@@ -51,6 +51,13 @@ contract JazzRevenueRouterFork is Test {
     uint256 constant SEED = 0.2e6;
     uint256 constant RELEASE = 1000; // one tranche per FeeFlow epoch: 10% of the held basket share
     uint256 constant MAX_TRANCHE = 25e6; // 25 USDG at most per tranche
+
+    /// floorTarget(held), as the router computes it: 10% of the held share, at least the seed, at most MAX_TRANCHE.
+    function _ft(uint256 h) internal pure returns (uint256 t) {
+        t = h * RELEASE / 10_000;
+        if (t < SEED) t = SEED;
+        if (t > MAX_TRANCHE) t = MAX_TRANCHE;
+    }
     // Cat compute (laptop 11-28 04:0xZ): house v2, which pays the house Cats' Orbio/Texel/BrainChain costs. USDG/ETH only.
     address constant compute = 0xFf122DFEC6029510aA36996ec6f5A67c84d75bDB;
     address bidder = makeAddr("outsideBidder");
@@ -123,14 +130,14 @@ contract JazzRevenueRouterFork is Test {
         assertEq(_bal(USDG, SEASON_POOL) - b0[1], 250_000_000, "season 25%");
         assertEq(_bal(USDG, GAS) - b0[2], 100_000_000, "gas 10%");
         assertEq(_bal(USDG, compute) - b0[3], 100_000_000, "compute 10%");
-        assertEq(r.heldForBasket(USDG), 250_000_000 - SEED, "at the floor, only the seed goes to the basket");
-        assertEq(r.paid(USDG, 1), SEED);
-        assertEq(300_000_001 + 250_000_000 + 100_000_000 + 100_000_000 + SEED + r.heldForBasket(USDG), 1_000_000_001, "nothing lost");
+        assertEq(r.heldForBasket(USDG), 250_000_000 - _ft(250_000_000), "at the floor, only the restart basket goes (10% of the held share, capped)");
+        assertEq(r.paid(USDG, 1), _ft(250_000_000));
+        assertEq(300_000_001 + 250_000_000 + 100_000_000 + 100_000_000 + _ft(250_000_000) + r.heldForBasket(USDG), 1_000_000_001, "nothing lost");
         // a bidder takes the seed; the auction restarts; one tranche of the held share goes to the basket
         _bid();
         assertFalse(r.atFloor());
         r.flush(USDG);
-        uint256 held = 250_000_000 - SEED;
+        uint256 held = 250_000_000 - _ft(250_000_000);
         assertEq(r.heldForBasket(USDG), held - held * RELEASE / 10_000, "one tranche per auction");
     }
 
@@ -144,7 +151,7 @@ contract JazzRevenueRouterFork is Test {
         IERC20RT(USDG).transfer(address(r), 1_000e6); // a 250 USDG basket share
         r.flush(USDG);
         uint256 held = r.heldForBasket(USDG);
-        assertEq(held, 250e6 - SEED, "at the floor only the seed went");
+        assertEq(held, 250e6 - _ft(250e6), "at the floor only the restart basket went");
         vm.warp(vm.getBlockTimestamp() + 10 days);
         r.flush(USDG);
         assertEq(r.heldForBasket(USDG), held, "ten days at the floor release nothing");
@@ -188,7 +195,7 @@ contract JazzRevenueRouterFork is Test {
         r.flush(USDG); // at the floor: the seed
         _bid(); // live
         r.flush(USDG);
-        uint256 held = 250e6 - SEED;
+        uint256 held = 250e6 - _ft(250e6);
         uint256 tranche = held * RELEASE / 10_000;
         assertEq(_bal(USDG, FEE_FLOW), tranche, "one tranche in the basket");
         _bidOnly(address(0)); // a buyer takes only ETH (none there): a new epoch, the USDG tranche stays
@@ -217,11 +224,11 @@ contract JazzRevenueRouterFork is Test {
         _bid();
         vm.warp(vm.getBlockTimestamp() + 12 hours + 1); // past the epoch's first half
         r.flush(USDG);
-        assertEq(r.heldForBasket(USDG), 5_000e6 - SEED, "nothing in the second half of an epoch");
+        assertEq(r.heldForBasket(USDG), 5_000e6 - MAX_TRANCHE, "nothing in the second half of an epoch (the floor basket was capped too)");
         _bidOnly(address(0)); // a new epoch (nothing of ours in FeeFlow to block it)
         r.flush(USDG);
         assertEq(_bal(USDG, FEE_FLOW), MAX_TRANCHE, "10% of 4,999.8 would be 499.98: the cap holds it at 25");
-        assertEq(r.heldForBasket(USDG), 5_000e6 - SEED - MAX_TRANCHE);
+        assertEq(r.heldForBasket(USDG), 5_000e6 - 2 * MAX_TRANCHE);
     }
 
     /// Codex 11-28 (round 4, P2): an unsold tranche smaller than the seed still blocks the next one when a buyer takes
@@ -261,20 +268,41 @@ contract JazzRevenueRouterFork is Test {
         assertEq(compute.balance - b0[3], 0.1 ether);
     }
 
-    /// Codex 11-28 (P2): when FeeFlow already holds part of a seed, the floor top-up brings it to the seed, never past it.
-    function test_A_floorTopUp_neverPastTheSeed() public {
+    /// Codex 11-28 (P2): when FeeFlow already holds part of the floor basket, the top-up brings it to floorTarget, never
+    /// past it.
+    function test_A_floorTopUp_neverPastTheTarget() public {
         if (block.chainid != 4663) return;
         JazzRevenueRouter r = _routerA();
         deal(USDG, FEE_FLOW, SEED / 2);
         vm.prank(forwarder);
         IERC20RT(USDG).transfer(address(r), 1_000e6);
         r.flush(USDG);
-        assertEq(_bal(USDG, FEE_FLOW), SEED, "topped up to the seed");
-        assertEq(r.heldForBasket(USDG), 250e6 - SEED / 2, "the rest is held");
+        assertEq(_bal(USDG, FEE_FLOW), _ft(250e6), "topped up to the floor target");
+        assertEq(r.heldForBasket(USDG), 250e6 - (_ft(250e6) - SEED / 2), "the rest is held");
         vm.prank(forwarder);
         IERC20RT(USDG).transfer(address(r), 1_000e6);
         r.flush(USDG);
-        assertEq(_bal(USDG, FEE_FLOW), SEED, "a full seed is never topped up again");
+        assertEq(_bal(USDG, FEE_FLOW), MAX_TRANCHE, "never past the target (the cap)");
+    }
+
+    /// laptop 11-28 (the pricing call): at the floor the restart basket grows with the backlog, from the seed up to
+    /// MAX_TRANCHE, so the auction restarts at a basket a bidder will take; never more than one capped tranche.
+    function test_A_floorBasket_growsWithBacklog_toTheCap() public {
+        if (block.chainid != 4663) return;
+        JazzRevenueRouter r = _routerA();
+        vm.prank(forwarder);
+        IERC20RT(USDG).transfer(address(r), 1e6); // a 0.25 USDG basket share
+        r.flush(USDG);
+        assertEq(_bal(USDG, FEE_FLOW), SEED, "a small backlog: the seed");
+        vm.prank(forwarder);
+        IERC20RT(USDG).transfer(address(r), 100e6); // +25 USDG
+        r.flush(USDG);
+        assertGt(_bal(USDG, FEE_FLOW), SEED, "the basket grew with the backlog");
+        assertEq(_bal(USDG, FEE_FLOW), (25.05e6) * RELEASE / 10_000, "10% of the 25.05 USDG held before the top-up");
+        vm.prank(forwarder);
+        IERC20RT(USDG).transfer(address(r), 10_000e6); // a large backlog
+        r.flush(USDG);
+        assertEq(_bal(USDG, FEE_FLOW), MAX_TRANCHE, "capped at one tranche");
     }
 
     function test_A_jazz_basketGasComputeShares_areBurned() public {

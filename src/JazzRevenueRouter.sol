@@ -34,9 +34,9 @@ interface IPonsEscrowR {
 ///
 /// Two guards on the basket, both from the 11-28 fork run on the live JazzFeeFlow (a stale auction sold a 95 USDG basket
 /// for its 1,000 $JAZZ floor):
-/// - Floor guard: while the auction sits at its floor, only a small seed goes to the basket (topped up to `seed` in
-///   `seedToken`, never past it) and the rest is held; a bidder taking the seed restarts the auction at its minimum
-///   start price.
+/// - Floor guard: while the auction sits at its floor, the USDG basket is topped up only to floorTarget(held): 10% of
+///   the held share (RELEASE_BPS), at least the seed and at most MAX_TRANCHE, so it grows with the backlog until a
+///   bidder takes it (restarting the auction at its minimum start price); the rest is held.
 /// - One tranche per auction (Codex 11-28): while the auction is live, RELEASE_BPS of the held share goes to the basket
 ///   at most once per FeeFlow epoch, only in the epoch's first half (so it has time to sell before the floor), never
 ///   more than MAX_TRANCHE of USDG, and only once a buy has taken what the router last put in (a buyer may take only
@@ -118,6 +118,14 @@ contract JazzRevenueRouter {
     }
 
     /// True while JazzFeeFlow's auction price sits at its floor (no sale in the last epoch period).
+    /// The USDG the auction should hold while it sits at its floor, given `held` for the basket: held x RELEASE_BPS,
+    /// at least `seed` and at most MAX_TRANCHE.
+    function floorTarget(uint256 held) public view returns (uint256 t) {
+        t = held * RELEASE_BPS / BPS;
+        if (t < seed) t = seed;
+        if (t > MAX_TRANCHE) t = MAX_TRANCHE;
+    }
+
     function atFloor() public view returns (bool) {
         return feeFlow.getPrice() <= feeFlow.FLOOR_PRICE();
     }
@@ -182,9 +190,12 @@ contract JazzRevenueRouter {
             floor = atFloor();
             if (floor) {
                 if (token == seedToken) {
+                    // the restart basket: held x RELEASE_BPS, at least the seed and at most MAX_TRANCHE (laptop 11-28:
+                    // it grows with the backlog so a bidder will take it, and stays within one capped tranche)
+                    uint256 target = floorTarget(held);
                     uint256 bal = IERC20R(token).balanceOf(address(feeFlow));
-                    if (bal < seed) {
-                        uint256 top = seed - bal; // never past the seed (Codex 11-28)
+                    if (bal < target) {
+                        uint256 top = target - bal; // never past the target
                         toBasket = held < top ? held : top;
                     }
                 }
