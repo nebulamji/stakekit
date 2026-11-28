@@ -36,7 +36,8 @@ contract JazzRevenueRouterFork is Test {
     address constant USDG = 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168;
     address constant JAZZ = 0x1f243c6638a6BEcd787f326b240227687A3835Bc;
     uint256 constant SEED = 0.2e6;
-    address compute = makeAddr("catComputePool"); // recipient to be named before any deploy
+    // Cat compute (laptop 11-28 04:0xZ): house v2, which pays the house Cats' Orbio/Texel/BrainChain costs. USDG/ETH only.
+    address constant compute = 0xFf122DFEC6029510aA36996ec6f5A67c84d75bDB;
     address bidder = makeAddr("outsideBidder");
     address forwarder = makeAddr("feeArrival");
 
@@ -53,7 +54,8 @@ contract JazzRevenueRouterFork is Test {
         return JazzRevenueRouter.Leg(to, bps, k);
     }
 
-    /// Config A: the router behind the 20% creator-fee leg; its legs are 100% of what arrives (= 6/5/5/2/2 of gross).
+    /// Config A, THE DEPLOY CONFIG (laptop 11-28: Pons points only the 20% leg at the router; 2906's 80% and the splitter
+    /// stay as they are): its legs are 100% of what arrives (= 6/5/5/2/2 of gross).
     function _routerA() internal returns (JazzRevenueRouter) {
         JazzRevenueRouter.Leg[] memory l = new JazzRevenueRouter.Leg[](5);
         l[0] = _leg(JOBS_POOL, 3000, JazzRevenueRouter.Kind.PLAIN);
@@ -64,7 +66,8 @@ contract JazzRevenueRouterFork is Test {
         return new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, 1 days, IPonsEscrowR(address(0)));
     }
 
-    /// Config B: the whole fee recipient: 2906's 80% plus the flywheel legs summing to 20%, harvesting from Pons's escrow.
+    /// Config B (an alternative, not the deploy config): the whole fee recipient, 2906's 80% plus the flywheel legs summing
+    /// to 20%, harvesting from Pons's escrow.
     function _routerB() internal returns (JazzRevenueRouter) {
         JazzRevenueRouter.Leg[] memory l = new JazzRevenueRouter.Leg[](6);
         l[0] = _leg(CITY, 8000, JazzRevenueRouter.Kind.PLAIN);
@@ -117,13 +120,15 @@ contract JazzRevenueRouterFork is Test {
         uint256 burned0 = IFeeFlowRT(FEE_FLOW).totalBurned();
         uint256 jobs0 = _bal(JAZZ, JOBS_POOL);
         uint256 season0 = _bal(JAZZ, SEASON_POOL);
+        uint256 gas0 = _bal(JAZZ, GAS);
+        uint256 comp0 = _bal(JAZZ, compute);
         vm.prank(forwarder);
         IERC20RT(JAZZ).transfer(address(r), 1_000_000e18);
         r.flush(JAZZ);
         assertEq(_bal(JAZZ, JOBS_POOL) - jobs0, 300_000e18, "jobs get their $JAZZ share");
         assertEq(_bal(JAZZ, SEASON_POOL) - season0, 250_000e18, "season too");
-        assertEq(_bal(JAZZ, GAS), 0, "gas never takes $JAZZ");
-        assertEq(_bal(JAZZ, compute), 0, "compute never takes $JAZZ");
+        assertEq(_bal(JAZZ, GAS), gas0, "gas never takes $JAZZ");
+        assertEq(_bal(JAZZ, compute), comp0, "compute never takes $JAZZ");
         assertEq(IFeeFlowRT(FEE_FLOW).totalBurned() - burned0, 450_000e18, "basket 25% + gas 10% + compute 10% burned at once");
         assertEq(r.heldForBasket(JAZZ), 0);
     }
