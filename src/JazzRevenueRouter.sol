@@ -11,6 +11,7 @@ interface IFeeFlowR {
     function FLOOR_PRICE() external view returns (uint256);
     function burnHeld() external returns (uint256);
     function getSlot0() external view returns (uint16 epochId, uint256 initPrice, uint256 startTime);
+    function EPOCH_PERIOD() external view returns (uint256);
 }
 
 /// Pons's creator-fee escrow (the surface JazzFlywheelSplitter v3 claims from).
@@ -37,9 +38,10 @@ interface IPonsEscrowR {
 ///   `seedToken`, never past it) and the rest is held; a bidder taking the seed restarts the auction at its minimum
 ///   start price.
 /// - One tranche per auction (Codex 11-28): while the auction is live, RELEASE_BPS of the held share goes to the basket
-///   at most once per FeeFlow epoch, and only once FeeFlow no longer holds the previous one (a buyer may take only some
-///   assets, which still starts an epoch). Time at the floor, a stalled auction, partial purchases or the number of
-///   flushes never release more, and one unsold tranche is the most that can ride down to the floor.
+///   at most once per FeeFlow epoch, only in the epoch's first half (so it has time to sell before the floor), never
+///   more than MAX_TRANCHE of USDG, and only once a buy has taken what the router last put in (a buyer may take only
+///   some assets, which still starts an epoch). Time at the floor, a stalled auction, a large backlog, partial purchases
+///   or the number of flushes never release more: one capped tranche (or the seed) is the most that can reach the floor.
 /// No LP leg (the fork showed a locked bid is a standing City buy of $JAZZ with no LP fees). Rounding dust goes to leg 0.
 /// No owner, no admin, no upgrade, no withdraw.
 contract JazzRevenueRouter {
@@ -62,12 +64,14 @@ contract JazzRevenueRouter {
     address public immutable seedToken;
     uint256 public immutable seed;
     uint256 public immutable RELEASE_BPS;
+    uint256 public immutable MAX_TRANCHE; // in seedToken (USDG) units: the most one tranche can be
     IPonsEscrowR public immutable escrow; // zero when the router sits behind another splitter's leg
     address public immutable usdg;
 
     Leg[] internal _legs;
     mapping(address token => uint256) public heldForBasket;
     mapping(address token => uint256) public releasedEpoch; // FeeFlow epochId + 1 of the last tranche, per asset
+    mapping(address token => uint256) public afterDeposit; // FeeFlow's balance right after the router's last deposit
     mapping(address token => mapping(uint256 leg => uint256)) public paid; // per asset and leg, for the books
     uint256 private locked = 1;
 
@@ -75,9 +79,9 @@ contract JazzRevenueRouter {
 
     error RouterRefused(uint8 why); // 1 construction, 3 transfer, 4 reentry
 
-    constructor(Leg[] memory legs_, IFeeFlowR feeFlow_, address jazz_, address usdg_, uint256 seed_, uint256 releaseBps_, IPonsEscrowR escrow_) {
+    constructor(Leg[] memory legs_, IFeeFlowR feeFlow_, address jazz_, address usdg_, uint256 seed_, uint256 releaseBps_, uint256 maxTranche_, IPonsEscrowR escrow_) {
         if (address(feeFlow_).code.length == 0 || jazz_.code.length == 0 || usdg_.code.length == 0 || seed_ == 0 || releaseBps_ == 0
-                || releaseBps_ > BPS
+                || releaseBps_ > BPS || maxTranche_ < seed_
                 || legs_.length < 2 || legs_.length > 8) revert RouterRefused(1);
         uint256 sum;
         uint256 burns;
@@ -98,6 +102,7 @@ contract JazzRevenueRouter {
         seedToken = usdg_;
         seed = seed_;
         RELEASE_BPS = releaseBps_;
+        MAX_TRANCHE = maxTranche_;
         escrow = escrow_;
     }
 
@@ -173,15 +178,13 @@ contract JazzRevenueRouter {
                     }
                 }
             } else if (held != 0) {
-                (uint16 e,,) = feeFlow.getSlot0();
+                (uint16 e,, uint256 startTime) = feeFlow.getSlot0();
                 uint256 mark = uint256(e) + 1;
-                // a new epoch AND the previous tranche gone from FeeFlow (Codex 11-28: a buyer may take only some assets,
-                // which still starts a new epoch). The tolerance is fixed, never relative to the backlog: none, or for
-                // USDG at most the seed (the one amount the floor guard lets sell at the floor anyway).
-                uint256 tolerance = token == seedToken ? seed : 0;
-                if (releasedEpoch[token] != mark && _balanceOf(token, address(feeFlow)) <= tolerance) {
+                // a new epoch, its first half, and a buy has taken what the router last put in (Codex 11-28)
+                if (releasedEpoch[token] != mark && block.timestamp - startTime <= feeFlow.EPOCH_PERIOD() / 2 && _cleared(token)) {
                     toBasket = held * RELEASE_BPS / BPS;
                     if (toBasket == 0) toBasket = held;
+                    if (token == seedToken && toBasket > MAX_TRANCHE) toBasket = MAX_TRANCHE;
                     releasedEpoch[token] = mark;
                 }
             }
@@ -202,6 +205,8 @@ contract JazzRevenueRouter {
             _send(token, address(feeFlow), toBasket);
             if (token == jazz) {
                 try feeFlow.burnHeld() returns (uint256 b) { burned = b; } catch {}
+            } else {
+                afterDeposit[token] = _balanceOf(token, address(feeFlow));
             }
         }
         emit Flushed(token, arrived, toBasket, held, burned, floor);
@@ -210,6 +215,13 @@ contract JazzRevenueRouter {
 
     function _balance(address token) internal view returns (uint256) {
         return _balanceOf(token, address(this));
+    }
+
+    /// True when the router never deposited `token` in FeeFlow, or a buy has taken it since: a buy sends the whole
+    /// balance of every asset it names, so the balance is then below what it was right after the router's deposit.
+    function _cleared(address token) internal view returns (bool) {
+        uint256 a = afterDeposit[token];
+        return a == 0 || _balanceOf(token, address(feeFlow)) < a;
     }
 
     function _balanceOf(address token, address who) internal view returns (uint256) {

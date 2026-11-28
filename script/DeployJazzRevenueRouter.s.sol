@@ -21,6 +21,7 @@ abstract contract RouterLegs is Script {
     address constant ESCROW = 0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e; // Pons creator-fee escrow
     uint256 constant SEED = 0.2e6; // 0.20 USDG: the floor guard's one-time seed
     uint256 constant RELEASE = 1000; // 10% of the held basket share per auction (one tranche per FeeFlow epoch)
+    uint256 constant MAX_TRANCHE = 25e6; // 25 USDG: the most one tranche can be
 
     function _start() internal {
         uint256 pk = vm.envOr("DEPLOYER_KEY", uint256(0));
@@ -41,7 +42,7 @@ contract DeployJazzRevenueRouterA is RouterLegs {
         l[3] = JazzRevenueRouter.Leg(GAS, 1000, JazzRevenueRouter.Kind.NO_JAZZ);
         l[4] = JazzRevenueRouter.Leg(COMPUTE, 1000, JazzRevenueRouter.Kind.NO_JAZZ);
         _start();
-        r = new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, IPonsEscrowR(address(0)));
+        r = new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, MAX_TRANCHE, IPonsEscrowR(address(0)));
         s = new StakeSplitterV2(JAZZ, USDG, address(r), WETH, StakeSplitterV2.Adapter.PONS, ESCROW, 0, 0, 2000, CITY);
         vm.stopBroadcast();
         console2.log("JazzRevenueRouter (config A, behind the splitter)", address(r));
@@ -61,7 +62,7 @@ contract DeployJazzRevenueRouterB is RouterLegs {
         l[4] = JazzRevenueRouter.Leg(GAS, 200, JazzRevenueRouter.Kind.NO_JAZZ);
         l[5] = JazzRevenueRouter.Leg(COMPUTE, 200, JazzRevenueRouter.Kind.NO_JAZZ);
         _start();
-        r = new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, IPonsEscrowR(ESCROW));
+        r = new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, MAX_TRANCHE, IPonsEscrowR(ESCROW));
         vm.stopBroadcast();
         console2.log("JazzRevenueRouter (config B, the whole recipient)", address(r));
     }
