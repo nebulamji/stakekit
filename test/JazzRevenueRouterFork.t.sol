@@ -15,6 +15,15 @@ interface IFeeFlowRT {
     function totalBurned() external view returns (uint256);
 }
 
+interface IPonsAdminR {
+    function setCreatorFeeRecipient(address token, address recipient) external;
+    function executeCreatorFeeRecipientChange(address token) external;
+    function getLaunchedToken(address token)
+        external
+        view
+        returns (address, address, address, address, address, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256);
+}
+
 interface IERC20RT {
     function balanceOf(address) external view returns (uint256);
     function approve(address, uint256) external returns (bool);
@@ -36,6 +45,8 @@ contract JazzRevenueRouterFork is Test {
     address constant ESCROW = 0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e; // Pons creator-fee escrow
     address constant USDG = 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168;
     address constant JAZZ = 0x1f243c6638a6BEcd787f326b240227687A3835Bc;
+    address constant FACTORY = 0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e; // PonsV2LaunchFactory
+    address constant PONS_OWNER = 0x263ed295dAFaE1d9AAdD6E56c4B6F9f38eE019Dd; // its owner (timelocked recipient changes)
     address constant WETH = 0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73; // the live splitter 0x6cF1…57A2's weth()
     uint256 constant SEED = 0.2e6;
     // Cat compute (laptop 11-28 04:0xZ): house v2, which pays the house Cats' Orbio/Texel/BrainChain costs. USDG/ETH only.
@@ -161,6 +172,47 @@ contract JazzRevenueRouterFork is Test {
         assertEq(_bal(USDG, CITY) - b0[0], 4_000e6, "nothing more to 2906 from the router");
         s.harvest(); // nothing new: no revert, nothing moves
         assertEq(_bal(USDG, address(s)), 0, "the splitter keeps nothing");
+    }
+
+    /// Config A end to end: Pons's owner moves $JAZZ's recipient to the new splitter (the live one can't call
+    /// transferCreatorFeeRecipient), then a USDG and a $JAZZ credit at the real escrow go splitter -> 2906 / router -> legs.
+    function test_A_e2e_ponsOwnerSwitch_usdgAndJazz_splitterThenRouter() public {
+        if (block.chainid != 4663) return;
+        JazzRevenueRouter r = _routerA();
+        StakeSplitterV2 s = _splitterA(r);
+        vm.prank(PONS_OWNER);
+        IPonsAdminR(FACTORY).setCreatorFeeRecipient(JAZZ, address(s));
+        vm.warp(vm.getBlockTimestamp() + 3 days + 1);
+        IPonsAdminR(FACTORY).executeCreatorFeeRecipientChange(JAZZ);
+        (,,, address rec,,,,,,,,,,,) = IPonsAdminR(FACTORY).getLaunchedToken(JAZZ);
+        assertEq(rec, address(s), "Pons pays the new splitter");
+        stdstore.target(ESCROW).sig("balanceOfToken(address,address)").with_key(address(s)).with_key(USDG).checked_write(uint256(5_000e6));
+        stdstore.target(ESCROW).sig("balanceOfToken(address,address)").with_key(address(s)).with_key(JAZZ).checked_write(uint256(1_000_000e18));
+        deal(USDG, ESCROW, _bal(USDG, ESCROW) + 5_000e6);
+        deal(JAZZ, ESCROW, _bal(JAZZ, ESCROW) + 1_000_000e18);
+        uint256[5] memory u0 = [_bal(USDG, CITY), _bal(USDG, JOBS_POOL), _bal(USDG, SEASON_POOL), _bal(USDG, GAS), _bal(USDG, compute)];
+        uint256[5] memory j0 = [_bal(JAZZ, CITY), _bal(JAZZ, JOBS_POOL), _bal(JAZZ, SEASON_POOL), _bal(JAZZ, GAS), _bal(JAZZ, compute)];
+        uint256 burned0 = IFeeFlowRT(FEE_FLOW).totalBurned();
+        s.harvest();
+        assertEq(_bal(USDG, CITY) - u0[0], 4_000e6, "2906: 80% of USDG");
+        assertEq(_bal(JAZZ, CITY) - j0[0], 800_000e18, "2906: 80% of $JAZZ");
+        assertEq(_bal(USDG, address(r)), 1_000e6, "router: 20% of USDG");
+        assertEq(_bal(JAZZ, address(r)), 200_000e18, "router: 20% of $JAZZ");
+        r.harvest();
+        assertEq(_bal(USDG, JOBS_POOL) - u0[1], 300e6, "jobs 6% of gross USDG");
+        assertEq(_bal(USDG, SEASON_POOL) - u0[2], 250e6, "season 5%");
+        assertEq(_bal(USDG, GAS) - u0[3], 100e6, "gas 2%");
+        assertEq(_bal(USDG, compute) - u0[4], 100e6, "compute 2%");
+        assertEq(r.paid(USDG, 1) + r.heldForBasket(USDG), 250e6, "burn basket 5%");
+        assertEq(_bal(JAZZ, JOBS_POOL) - j0[1], 60_000e18, "jobs: 30% of the router's $JAZZ");
+        assertEq(_bal(JAZZ, SEASON_POOL) - j0[2], 50_000e18, "season: 25%");
+        assertEq(_bal(JAZZ, GAS), j0[3], "gas never takes $JAZZ");
+        assertEq(_bal(JAZZ, compute), j0[4], "compute never takes $JAZZ");
+        assertEq(IFeeFlowRT(FEE_FLOW).totalBurned() - burned0, 90_000e18, "basket 25% + gas 10% + compute 10% of the $JAZZ burned");
+        assertEq(_bal(JAZZ, address(r)), 0, "the router keeps no $JAZZ");
+        assertEq(_bal(USDG, CITY) - u0[0], 4_000e6, "nothing more to 2906 from the router");
+        s.harvest();
+        assertEq(_bal(USDG, address(s)) + _bal(JAZZ, address(s)), 0, "the splitter keeps nothing");
     }
 
     /// Config B: the flywheel legs are exactly 20% of gross; 2906 keeps exactly 80%; harvest claims from the real escrow.
