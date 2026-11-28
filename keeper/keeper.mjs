@@ -76,8 +76,10 @@ const FLYWHEEL = (process.env.FLYWHEEL || '').split(',').filter(Boolean).map(p =
 const ETH = '0x0000000000000000000000000000000000000000';
 const balanceOf = async (token, who) => token === ETH ? BigInt(await eth('eth_getBalance', [who, 'latest'])) : words(await call(token, '0x70a08231' + padA(who)))[0] ?? 0n;
 
-// Why the router should run now, or null: new funds above what it holds for the auction, or a live FeeFlow epoch with
-// held USDG and no tranche released into it yet (the router itself checks the rest: first half, deposit cleared, cap).
+// Why the router should run now, or null. It mirrors the router's own rules so a pass never pays for a no-op:
+// new funds above what it holds for the auction; at the floor, a seed refill (FeeFlow holds less USDG than seed());
+// in a live epoch, a tranche the router would release (no tranche yet this epoch, the first half of the epoch, and a buy
+// has taken the router's last deposit).
 async function routerDue(router) {
   const usdg = addr(words(await call(router, '0xf5b91b7b'))[0]), jazz = addr(words(await call(router, '0x1fc97f07'))[0]);
   for (const t of [usdg, jazz, ETH]) {
@@ -85,11 +87,22 @@ async function routerDue(router) {
     if ((await balanceOf(t, router)) > held) return `new ${t === ETH ? 'ETH' : t === usdg ? 'USDG' : '$JAZZ'}`;
   }
   const held = words(await call(router, '0x3fff2375' + padA(usdg)))[0] ?? 0n;
-  if (held === 0n || (words(await call(router, '0xda307ae0'))[0] ?? 1n) !== 0n) return null; // nothing held, or at the floor
+  if (held === 0n) return null;
   const ff = addr(words(await call(router, '0xac89b56b'))[0]);
-  const epoch = words(await call(ff, '0xc9ae5e0c'))[0] ?? 0n; // getSlot0().epochId
+  const ffUsdg = await balanceOf(usdg, ff);
+  if ((words(await call(router, '0xda307ae0'))[0] ?? 1n) !== 0n) { // atFloor()
+    const seed = words(await call(router, '0x7d94792a'))[0] ?? 0n; // seed()
+    return ffUsdg < seed ? 'seed refill at the floor' : null;
+  }
+  const [epoch, , start] = words(await call(ff, '0xc9ae5e0c')); // getSlot0(): epochId, initPrice, startTime
   const released = words(await call(router, '0xbbeca674' + padA(usdg)))[0] ?? 0n; // releasedEpoch(USDG) = epochId + 1
-  return released !== epoch + 1n ? 'held USDG, live epoch without a tranche' : null;
+  if (released === epoch + 1n) return null;
+  const period = words(await call(ff, '0x9c511ad4'))[0] ?? 0n; // EPOCH_PERIOD()
+  const nowS = BigInt((await eth('eth_getBlockByNumber', ['latest', false])).timestamp); // chain time, as the router sees it
+  if (nowS - start > period / 2n) return null; // second half: the router won't release
+  const after = words(await call(router, '0xc03b0ced' + padA(usdg)))[0] ?? 0n; // afterDeposit(USDG)
+  if (after !== 0n && ffUsdg >= after) return null; // its last deposit is still there (a partial purchase)
+  return 'held USDG: a tranche for this live epoch';
 }
 
 const keyFile = process.env.STAKEKIT_KEY_FILE;
@@ -122,15 +135,17 @@ try {
     state[s.splitter] = h;
   }
   for (const f of FLYWHEEL) {
-    const h = state[f.splitter] || {};
-    if (now - (h.harvest || 0) >= HARVEST_MS && (await waiting({ver: 'v2', splitter: f.splitter})) > 0n) {
-      log(`flywheel harvest splitter ${f.splitter} ${send(key, f.splitter, 'harvest()')}`);
-      h.harvest = now; acted++;
-    }
-    state[f.splitter] = h;
-    const why = await routerDue(f.router);
-    if (why) { log(`flywheel harvest router ${f.router} (${why}) ${send(key, f.router, 'harvest()')}`); acted++; }
+    try { // one entry's failure never skips the others or the state write
+      const h = state[f.splitter] || {};
+      if (now - (h.harvest || 0) >= HARVEST_MS && (await waiting({ver: 'v2', splitter: f.splitter})) > 0n) {
+        log(`flywheel harvest splitter ${f.splitter} ${send(key, f.splitter, 'harvest()')}`);
+        h.harvest = now; acted++;
+      }
+      state[f.splitter] = h;
+      const why = await routerDue(f.router);
+      if (why) { log(`flywheel harvest router ${f.router} (${why}) ${send(key, f.router, 'harvest()')}`); acted++; }
+    } catch (e) { log(`flywheel ${f.splitter}:${f.router} skipped: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
   }
   if (!acted) log(`idle: ${list.length} splitters${FLYWHEEL.length ? ` + ${FLYWHEEL.length} flywheel` : ''}`);
-  if (!DRY) writeFileSync(STATE, JSON.stringify(state)); // a dry run never marks anything done
 } catch (e) { log(`error: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+finally { if (!DRY) writeFileSync(STATE, JSON.stringify(state)); } // a dry run never marks anything done; a failure keeps what succeeded
