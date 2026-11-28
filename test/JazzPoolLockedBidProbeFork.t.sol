@@ -126,6 +126,7 @@ contract JazzPoolLockedBidProbeFork is Test {
         // 1. size the position: a trial add, quoted and then undone (Codex 11-28: it never spends the final budget), then
         // the real add at ≈900 USDG (amount1 is linear in liquidity)
         uint256 snap = vm.snapshotState();
+        deal(USDG, address(lp), 1e15); // the trial is funded on its own (1e9 USDG), inside the snapshot, whatever 1e18 liquidity costs
         (int256 d0,) = lp.modify(ModifyLiquidityParams(lower, upper, 1e18, bytes32(0)));
         assertEq(int128(d0 >> 128), 0, "single-sided: no $JAZZ needed below the price");
         uint256 usdgPerUnit = uint256(uint128(-int128(d0)));

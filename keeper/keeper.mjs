@@ -144,16 +144,25 @@ try {
 // The flywheel runs in its own error boundary: a factory read or harvest failure never blocks it (Codex 11-28).
 try {
   for (const f of FLYWHEEL) {
-    try { // one entry's failure never skips the others or the state write
+    // three separate boundaries: the splitter, the router and the burn never block one another (Codex 11-28)
+    try {
       const h = state[f.splitter] || {};
       if (now - (h.harvest || 0) >= HARVEST_MS && (await waiting({ver: 'v2', splitter: f.splitter})) > 0n) {
         log(`flywheel harvest splitter ${f.splitter} ${send(key, f.splitter, 'harvest()')}`);
         h.harvest = now; acted++;
       }
       state[f.splitter] = h;
+    } catch (e) { log(`flywheel splitter ${f.splitter} failed: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+    try {
       const why = await routerDue(f.router);
       if (why) { log(`flywheel harvest router ${f.router} (${why}) ${send(key, f.router, 'harvest()')}`); acted++; }
-    } catch (e) { log(`flywheel ${f.splitter}:${f.router} skipped: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+    } catch (e) { log(`flywheel router ${f.router} failed: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+    try {
+      // the router's flush tries FeeFlow.burnHeld() and carries on if it fails (so USDG still moves); $JAZZ left in
+      // FeeFlow is never auctioned (JazzNotForSale), so retry the burn here whenever FeeFlow holds any
+      const ff = addr(words(await call(f.router, '0xac89b56b'))[0]), jazz = addr(words(await call(f.router, '0x1fc97f07'))[0]);
+      if ((await balanceOf(jazz, ff)) > 0n) { log(`flywheel burnHeld ${ff} ${send(key, ff, 'burnHeld()')}`); acted++; }
+    } catch (e) { log(`flywheel burn retry failed: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
   }
   if (!acted) log(`idle: ${listLen} splitters${FLYWHEEL.length ? ` + ${FLYWHEEL.length} flywheel` : ''}`);
 } catch (e) { log(`error (flywheel): ${e.message.split('\n')[0]}`); process.exitCode = 1; }
