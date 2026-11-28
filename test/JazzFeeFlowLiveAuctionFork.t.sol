@@ -63,6 +63,7 @@ contract JazzFeeFlowLiveAuctionFork is Test {
         if (block.chainid != 4663) return;
         // measured on the never-auctioned live FeeFlow (11-28); once a real auction runs, that state is gone (Codex 11-28)
         if (FF.auctions() != 0) vm.skip(true, "FeeFlow has auctioned since the 11-28 measurement");
+        deal(USDG, address(FF), 0); // the basket these numbers assume: empty (Codex 11-28, round 3)
         assertEq(FF.auctions(), 0, "never auctioned");
         assertEq(FF.EPOCH_PERIOD(), 1 days);
         assertEq(FF.FLOOR_PRICE(), 1_000e18);
@@ -91,6 +92,7 @@ contract JazzFeeFlowLiveAuctionFork is Test {
         if (block.chainid != 4663) return;
         // measured on the never-auctioned live FeeFlow (11-28); once a real auction runs, that state is gone (Codex 11-28)
         if (FF.auctions() != 0) vm.skip(true, "FeeFlow has auctioned since the 11-28 measurement");
+        deal(USDG, address(FF), 0); // the basket these numbers assume: empty (Codex 11-28, round 3)
         _deposit(0.01e6); // the seed
         (uint256 seedPaid,) = _bid();
         assertEq(seedPaid, 1_000e18);

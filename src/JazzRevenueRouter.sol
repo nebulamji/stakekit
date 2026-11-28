@@ -176,8 +176,10 @@ contract JazzRevenueRouter {
                 (uint16 e,,) = feeFlow.getSlot0();
                 uint256 mark = uint256(e) + 1;
                 // a new epoch AND the previous tranche gone from FeeFlow (Codex 11-28: a buyer may take only some assets,
-                // which still starts a new epoch); dust up to 1% of the held share doesn't block a release
-                if (releasedEpoch[token] != mark && _balanceOf(token, address(feeFlow)) * 100 <= held) {
+                // which still starts a new epoch). The tolerance is fixed, never relative to the backlog: none, or for
+                // USDG at most the seed (the one amount the floor guard lets sell at the floor anyway).
+                uint256 tolerance = token == seedToken ? seed : 0;
+                if (releasedEpoch[token] != mark && _balanceOf(token, address(feeFlow)) <= tolerance) {
                     toBasket = held * RELEASE_BPS / BPS;
                     if (toBasket == 0) toBasket = held;
                     releasedEpoch[token] = mark;

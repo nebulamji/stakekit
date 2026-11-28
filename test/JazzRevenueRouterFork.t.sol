@@ -61,6 +61,7 @@ contract JazzRevenueRouterFork is Test {
         // auction past its epoch, so at the floor, and FeeFlow holding no USDG.
         vm.warp(block.timestamp + 1 days + 1);
         deal(USDG, FEE_FLOW, 0);
+        deal(JAZZ, FEE_FLOW, 0); // exact burn deltas: burnHeld burns whatever $JAZZ FeeFlow already holds (Codex 11-28)
         deal(USDG, forwarder, 100_000e6);
         deal(JAZZ, forwarder, 100_000_000e18);
         deal(JAZZ, bidder, 100_000_000e18);
@@ -193,10 +194,15 @@ contract JazzRevenueRouterFork is Test {
         r.flush(USDG);
         assertEq(r.heldForBasket(USDG), held - tranche, "no second tranche while the first is still in FeeFlow");
         assertEq(_bal(USDG, FEE_FLOW), tranche);
+        // a large new inflow must not make the unsold tranche count as dust (Codex 11-28, round 3)
+        vm.prank(forwarder);
+        IERC20RT(USDG).transfer(address(r), 50_000e6);
+        r.flush(USDG);
+        assertEq(_bal(USDG, FEE_FLOW), tranche, "still one tranche: the tolerance doesn't grow with the backlog");
+        uint256 held2 = r.heldForBasket(USDG);
         _bid(); // a buyer takes the USDG
         r.flush(USDG);
-        uint256 rest = held - tranche;
-        assertEq(r.heldForBasket(USDG), rest - rest * RELEASE / 10_000, "then the next tranche");
+        assertEq(r.heldForBasket(USDG), held2 - held2 * RELEASE / 10_000, "then the next tranche");
     }
 
     /// Codex 11-28 (P2): when FeeFlow already holds part of a seed, the floor top-up brings it to the seed, never past it.
