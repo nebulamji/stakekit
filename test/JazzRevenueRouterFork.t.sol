@@ -57,6 +57,10 @@ contract JazzRevenueRouterFork is Test {
 
     function setUp() public {
         if (block.chainid != 4663) return;
+        // The state these tests assume, set explicitly (Codex 11-28; the official RPC can't pin an old block): the
+        // auction past its epoch, so at the floor, and FeeFlow holding no USDG.
+        vm.warp(block.timestamp + 1 days + 1);
+        deal(USDG, FEE_FLOW, 0);
         deal(USDG, forwarder, 100_000e6);
         deal(JAZZ, forwarder, 100_000_000e18);
         deal(JAZZ, bidder, 100_000_000e18);
@@ -108,7 +112,7 @@ contract JazzRevenueRouterFork is Test {
     function test_A_usdg_exactShares_seedGuard_noDustLost() public {
         if (block.chainid != 4663) return;
         JazzRevenueRouter r = _routerA();
-        assertTrue(r.atFloor(), "the live auction sits at the floor today");
+        assertTrue(r.atFloor(), "the auction sits at the floor (set up)");
         uint256[4] memory b0 = [_bal(USDG, JOBS_POOL), _bal(USDG, SEASON_POOL), _bal(USDG, GAS), _bal(USDG, compute)];
         vm.prank(forwarder);
         IERC20RT(USDG).transfer(address(r), 1_000_000_001); // 1,000.000001 USDG: rounding dust on purpose
@@ -162,6 +166,37 @@ contract JazzRevenueRouterFork is Test {
         r.flush(USDG);
         uint256 rest = held - tranche;
         assertEq(r.heldForBasket(USDG), rest - rest * RELEASE / 10_000, "the next tranche, one per epoch");
+    }
+
+    function _bidOnly(address asset) internal {
+        (uint16 e,,) = IFeeFlowRT(FEE_FLOW).getSlot0();
+        address[] memory a = new address[](1);
+        a[0] = asset;
+        vm.prank(bidder);
+        IFeeFlowRT(FEE_FLOW).buy(a, bidder, e, block.timestamp + 60, type(uint256).max);
+    }
+
+    /// Codex 11-28 (round 2, P1): a buyer who takes only ETH still starts a new epoch, but the USDG tranche is still in
+    /// FeeFlow, so no second USDG tranche goes in on top of it; once a buyer takes the USDG, the next one goes.
+    function test_A_partialPurchase_neverStacksTranches() public {
+        if (block.chainid != 4663) return;
+        JazzRevenueRouter r = _routerA();
+        vm.prank(forwarder);
+        IERC20RT(USDG).transfer(address(r), 1_000e6);
+        r.flush(USDG); // at the floor: the seed
+        _bid(); // live
+        r.flush(USDG);
+        uint256 held = 250e6 - SEED;
+        uint256 tranche = held * RELEASE / 10_000;
+        assertEq(_bal(USDG, FEE_FLOW), tranche, "one tranche in the basket");
+        _bidOnly(address(0)); // a buyer takes only ETH (none there): a new epoch, the USDG tranche stays
+        r.flush(USDG);
+        assertEq(r.heldForBasket(USDG), held - tranche, "no second tranche while the first is still in FeeFlow");
+        assertEq(_bal(USDG, FEE_FLOW), tranche);
+        _bid(); // a buyer takes the USDG
+        r.flush(USDG);
+        uint256 rest = held - tranche;
+        assertEq(r.heldForBasket(USDG), rest - rest * RELEASE / 10_000, "then the next tranche");
     }
 
     /// Codex 11-28 (P2): when FeeFlow already holds part of a seed, the floor top-up brings it to the seed, never past it.

@@ -37,8 +37,9 @@ interface IPonsEscrowR {
 ///   `seedToken`, never past it) and the rest is held; a bidder taking the seed restarts the auction at its minimum
 ///   start price.
 /// - One tranche per auction (Codex 11-28): while the auction is live, RELEASE_BPS of the held share goes to the basket
-///   at most once per FeeFlow epoch. An epoch ends only when a bidder buys, so time at the floor, a stalled auction or
-///   the number of flushes never releases more, and an unsold tranche is the most that can ride down to the floor.
+///   at most once per FeeFlow epoch, and only once FeeFlow no longer holds the previous one (a buyer may take only some
+///   assets, which still starts an epoch). Time at the floor, a stalled auction, partial purchases or the number of
+///   flushes never release more, and one unsold tranche is the most that can ride down to the floor.
 /// No LP leg (the fork showed a locked bid is a standing City buy of $JAZZ with no LP fees). Rounding dust goes to leg 0.
 /// No owner, no admin, no upgrade, no withdraw.
 contract JazzRevenueRouter {
@@ -174,7 +175,9 @@ contract JazzRevenueRouter {
             } else if (held != 0) {
                 (uint16 e,,) = feeFlow.getSlot0();
                 uint256 mark = uint256(e) + 1;
-                if (releasedEpoch[token] != mark) {
+                // a new epoch AND the previous tranche gone from FeeFlow (Codex 11-28: a buyer may take only some assets,
+                // which still starts a new epoch); dust up to 1% of the held share doesn't block a release
+                if (releasedEpoch[token] != mark && _balanceOf(token, address(feeFlow)) * 100 <= held) {
                     toBasket = held * RELEASE_BPS / BPS;
                     if (toBasket == 0) toBasket = held;
                     releasedEpoch[token] = mark;
@@ -204,7 +207,11 @@ contract JazzRevenueRouter {
     }
 
     function _balance(address token) internal view returns (uint256) {
-        return token == ETH ? address(this).balance : IERC20R(token).balanceOf(address(this));
+        return _balanceOf(token, address(this));
+    }
+
+    function _balanceOf(address token, address who) internal view returns (uint256) {
+        return token == ETH ? who.balance : IERC20R(token).balanceOf(who);
     }
 
     function _send(address token, address to, uint256 amount) internal {
