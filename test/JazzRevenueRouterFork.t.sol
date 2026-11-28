@@ -4,6 +4,7 @@ pragma solidity 0.8.26;
 import {Test} from "forge-std/Test.sol";
 import {stdStorage, StdStorage} from "forge-std/StdStorage.sol";
 import {JazzRevenueRouter, IFeeFlowR, IPonsEscrowR} from "../src/JazzRevenueRouter.sol";
+import {StakeSplitterV2} from "../src/StakeSplitterV2.sol";
 
 interface IFeeFlowRT {
     function getPrice() external view returns (uint256);
@@ -35,6 +36,7 @@ contract JazzRevenueRouterFork is Test {
     address constant ESCROW = 0xd3AFEB2a57f70eF218Aa82451c51B2fb0416Ac9e; // Pons creator-fee escrow
     address constant USDG = 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168;
     address constant JAZZ = 0x1f243c6638a6BEcd787f326b240227687A3835Bc;
+    address constant WETH = 0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73; // the live splitter 0x6cF1…57A2's weth()
     uint256 constant SEED = 0.2e6;
     // Cat compute (laptop 11-28 04:0xZ): house v2, which pays the house Cats' Orbio/Texel/BrainChain costs. USDG/ETH only.
     address constant compute = 0xFf122DFEC6029510aA36996ec6f5A67c84d75bDB;
@@ -131,6 +133,34 @@ contract JazzRevenueRouterFork is Test {
         assertEq(_bal(JAZZ, compute), comp0, "compute never takes $JAZZ");
         assertEq(IFeeFlowRT(FEE_FLOW).totalBurned() - burned0, 450_000e18, "basket 25% + gas 10% + compute 10% burned at once");
         assertEq(r.heldForBasket(JAZZ), 0);
+    }
+
+    /// Config A as deployed: Pons pays ONE recipient, so the router sits behind a new StakeSplitterV2 (the live splitter's
+    /// code: 80% to 2906, HOLDER_BPS 2000 to the router as its "vault"), which claims from the real Pons escrow.
+    function _splitterA(JazzRevenueRouter r) internal returns (StakeSplitterV2) {
+        return new StakeSplitterV2(JAZZ, USDG, address(r), WETH, StakeSplitterV2.Adapter.PONS, ESCROW, 0, 0, 2000, CITY);
+    }
+
+    function test_A_behindStakeSplitterV2_80to2906_20toRouter_fromPonsEscrow() public {
+        if (block.chainid != 4663) return;
+        JazzRevenueRouter r = _routerA();
+        StakeSplitterV2 s = _splitterA(r);
+        // a creator-fee credit at the escrow for the new splitter (written into fork state, as a Pons sweep would)
+        stdstore.target(ESCROW).sig("balanceOfToken(address,address)").with_key(address(s)).with_key(USDG).checked_write(uint256(5_000e6));
+        deal(USDG, ESCROW, _bal(USDG, ESCROW) + 5_000e6);
+        uint256[5] memory b0 = [_bal(USDG, CITY), _bal(USDG, JOBS_POOL), _bal(USDG, SEASON_POOL), _bal(USDG, GAS), _bal(USDG, compute)];
+        s.harvest(); // calls the router's no-op sync()
+        assertEq(_bal(USDG, CITY) - b0[0], 4_000e6, "2906 keeps exactly 80%, paid by the splitter");
+        assertEq(_bal(USDG, address(r)), 1_000e6, "the router receives exactly 20%");
+        r.harvest(); // escrow 0: flush only
+        assertEq(_bal(USDG, JOBS_POOL) - b0[1], 300e6, "jobs 6% of gross");
+        assertEq(_bal(USDG, SEASON_POOL) - b0[2], 250e6, "season 5%");
+        assertEq(_bal(USDG, GAS) - b0[3], 100e6, "gas 2%");
+        assertEq(_bal(USDG, compute) - b0[4], 100e6, "compute 2%");
+        assertEq(r.paid(USDG, 1) + r.heldForBasket(USDG), 250e6, "burn basket 5% (seed now, rest held at the floor)");
+        assertEq(_bal(USDG, CITY) - b0[0], 4_000e6, "nothing more to 2906 from the router");
+        s.harvest(); // nothing new: no revert, nothing moves
+        assertEq(_bal(USDG, address(s)), 0, "the splitter keeps nothing");
     }
 
     /// Config B: the flywheel legs are exactly 20% of gross; 2906 keeps exactly 80%; harvest claims from the real escrow.

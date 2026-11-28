@@ -97,6 +97,11 @@ contract JazzRevenueRouter {
 
     receive() external payable {}
 
+    /// No-op. A StakeSplitterV2 calls its stakers' vault's `sync()` after every split; this lets the router sit behind
+    /// one as its 20% leg (config A: Pons pays the splitter, the splitter pays 2906 its 80% and this router the 20%).
+    /// It reads and writes nothing; anything that arrives is split by `harvest()` / `flush()`.
+    function sync() external {}
+
     function legs() external view returns (Leg[] memory) {
         return _legs;
     }
