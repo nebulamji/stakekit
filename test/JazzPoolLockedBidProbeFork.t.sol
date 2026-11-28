@@ -105,7 +105,7 @@ contract JazzPoolLockedBidProbeFork is Test {
         lp = new LpProbe(PM, k);
         seller = new LpProbe(PM, k);
         deal(USDG, address(lp), 1_000e6);
-        deal(JAZZ, address(seller), 200_000_000e18);
+        deal(JAZZ, address(seller), 1e30); // far more than any live depth, so the sale always crosses the range
     }
 
     function _tick() internal view returns (int24 t) {
@@ -133,7 +133,9 @@ contract JazzPoolLockedBidProbeFork is Test {
         emit log_named_uint("an outside address added USDG (6dp) to the range", usdgIn);
 
         // 2. the price falls through the range: an outside seller sells $JAZZ (zeroForOne)
-        int256 sd = seller.swap(SwapParams(true, -150_000_000e18, MIN_SQRT_PRICE_PLUS_ONE));
+        // sized against nothing fixed (Codex 11-28): sell until the price passes the range, whatever the live liquidity
+        int256 sd = seller.swap(SwapParams(true, -5e29, MIN_SQRT_PRICE_PLUS_ONE));
+        assertLe(_tick(), lower, "the sale took the price all the way through the range");
         emit log_named_int("seller: $JAZZ in (18dp, negative = paid)", int128(sd >> 128));
         emit log_named_int("seller: USDG out (6dp)", int128(sd));
         emit log_named_int("tick after the sale", _tick());

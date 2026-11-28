@@ -28,8 +28,8 @@ interface IPonsEscrowR {
 /// Leg kinds:
 /// - PLAIN: its share of every asset.
 /// - BURN: JazzFeeFlow. $JAZZ is sent there and burned at once (burnHeld; $JAZZ held by FeeFlow is never auctioned).
-///   Every other asset joins its auction basket, sold for $JAZZ that bidders buy on the market and FeeFlow burns, so
-///   New Jazz City's own wallets never buy $JAZZ.
+///   USDG joins its auction basket, sold for $JAZZ that bidders buy on the market and FeeFlow burns, so New Jazz City's
+///   own wallets never buy $JAZZ. Any other asset (ETH, a stray token) is never auctioned: its burn share goes to leg 0.
 /// - NO_JAZZ: gas and Cat compute are paid in USDG/ETH; their $JAZZ share is burned instead (the City doesn't sell $JAZZ).
 ///
 /// Two guards on the basket, both from the 11-28 fork run on the live JazzFeeFlow (a stale auction sold a 95 USDG basket
@@ -95,7 +95,7 @@ contract JazzRevenueRouter {
             sum += l.bps;
             _legs.push(l);
         }
-        if (sum != BPS || burns != 1) revert RouterRefused(1);
+        if (sum != BPS || burns != 1 || legs_[0].kind == Kind.BURN) revert RouterRefused(1); // leg 0 takes dust and non-basket burn shares
         feeFlow = feeFlow_;
         jazz = jazz_;
         usdg = usdg_;
@@ -148,17 +148,28 @@ contract JazzRevenueRouter {
         uint256 sent;
         uint256 n = _legs.length;
         uint256[] memory share = new uint256[](n);
+        // Only $JAZZ (burned at once) and USDG (the capped asset) ever go to FeeFlow (Codex 11-28, round 5: one tranche
+        // bound across the whole basket). Any other asset's burn share goes to leg 0, like rounding dust.
+        bool basketAsset = token == jazz || token == seedToken;
+        uint256 toLeg0;
         for (uint256 i; i < n; i++) {
             Leg memory l = _legs[i];
             uint256 s = arrived * l.bps / BPS;
-            if (l.kind == Kind.BURN || (l.kind == Kind.NO_JAZZ && token == jazz)) toBasketNew += s;
-            else share[i] = s;
+            if (l.kind == Kind.BURN) {
+                if (basketAsset) toBasketNew += s;
+                else toLeg0 += s;
+            } else if (l.kind == Kind.NO_JAZZ && token == jazz) {
+                toBasketNew += s;
+            } else {
+                share[i] = s;
+            }
             sent += s;
         }
-        // rounding dust to leg 0 (to the basket when leg 0 is the burn leg)
+        // rounding dust to leg 0 (to the basket when leg 0 is a NO_JAZZ leg and this is $JAZZ; leg 0 is never the burn leg)
         uint256 dust = arrived - sent;
-        if (_legs[0].kind == Kind.BURN || (_legs[0].kind == Kind.NO_JAZZ && token == jazz)) toBasketNew += dust;
+        if (_legs[0].kind == Kind.NO_JAZZ && token == jazz) toBasketNew += dust;
         else share[0] += dust;
+        share[0] += toLeg0;
 
         uint256 toBasket;
         uint256 burned;

@@ -241,6 +241,26 @@ contract JazzRevenueRouterFork is Test {
         assertEq(_bal(USDG, FEE_FLOW), tranche, "no second tranche on top of a small unsold one");
     }
 
+    /// Codex 11-28 (round 5, P1): only USDG is ever auctioned (and $JAZZ burned), so the one-tranche bound holds for the
+    /// whole basket. ETH's burn share goes to leg 0 and nothing is held for an ETH auction.
+    function test_A_eth_neverAuctioned_burnShareToLeg0() public {
+        if (block.chainid != 4663) return;
+        JazzRevenueRouter r = _routerA();
+        uint256 ff0 = FEE_FLOW.balance;
+        uint256[4] memory b0 = [JOBS_POOL.balance, SEASON_POOL.balance, GAS.balance, compute.balance];
+        vm.deal(address(this), 1 ether);
+        (bool ok,) = address(r).call{value: 1 ether}("");
+        assertTrue(ok);
+        _bid(); // a live auction: still nothing in ETH goes to FeeFlow
+        r.flush(address(0));
+        assertEq(FEE_FLOW.balance, ff0, "no ETH ever enters the auction");
+        assertEq(r.heldForBasket(address(0)), 0, "and none is held for it");
+        assertEq(JOBS_POOL.balance - b0[0], 0.55 ether, "leg 0: its 30% + the burn leg's 25%");
+        assertEq(SEASON_POOL.balance - b0[1], 0.25 ether);
+        assertEq(GAS.balance - b0[2], 0.1 ether);
+        assertEq(compute.balance - b0[3], 0.1 ether);
+    }
+
     /// Codex 11-28 (P2): when FeeFlow already holds part of a seed, the floor top-up brings it to the seed, never past it.
     function test_A_floorTopUp_neverPastTheSeed() public {
         if (block.chainid != 4663) return;
@@ -386,6 +406,10 @@ contract JazzRevenueRouterFork is Test {
         new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, 0, MAX_TRANCHE, IPonsEscrowR(address(0))); // no tranche
         vm.expectRevert(abi.encodeWithSelector(JazzRevenueRouter.RouterRefused.selector, uint8(1)));
         new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, SEED - 1, IPonsEscrowR(address(0))); // cap below the seed
+        l[0] = _leg(FEE_FLOW, 5000, JazzRevenueRouter.Kind.BURN);
+        l[1] = _leg(CITY, 5000, JazzRevenueRouter.Kind.PLAIN);
+        vm.expectRevert(abi.encodeWithSelector(JazzRevenueRouter.RouterRefused.selector, uint8(1)));
+        new JazzRevenueRouter(l, IFeeFlowR(FEE_FLOW), JAZZ, USDG, SEED, RELEASE, MAX_TRANCHE, IPonsEscrowR(address(0))); // leg 0 is the burn leg
     }
 
     function test_ownerless() public {
