@@ -118,8 +118,9 @@ contract JazzLiveFork is Test {
             vm.prank(STAKER);
             VAULT.exit();
         }
-        // Live state moves: once other wallets stake, exiting STAKER no longer empties the vault, and the official node
-        // prunes the logs needed to find and exit them all. The rollover itself is proven without live state in
+        // Live state moves: once other wallets stake, exiting STAKER no longer empties the vault. Finding and exiting them all
+        // means replaying the vault's Staked logs (the node keeps them, 10M blocks / 10K results a query), too slow and
+        // flaky for a CI fork test. The rollover itself is proven without live state in
         // TimedStakeVault.t.sol (test_idleStreamCarriesToTheNextEpoch); here it is checked only while the vault can empty.
         if (VAULT.totalStaked() != 0) {
             emit log_named_uint("other wallets staked (18dp); the live empty-vault case is skipped", VAULT.totalStaked());
