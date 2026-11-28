@@ -60,7 +60,7 @@ contract JazzRevenueRouterFork is Test {
         if (block.chainid != 4663) return;
         // The state these tests assume, set explicitly (Codex 11-28; the official RPC can't pin an old block): the
         // auction past its epoch, so at the floor, and FeeFlow holding no USDG.
-        vm.warp(block.timestamp + 1 days + 1);
+        vm.warp(vm.getBlockTimestamp() + 1 days + 1);
         deal(USDG, FEE_FLOW, 0);
         deal(JAZZ, FEE_FLOW, 0); // exact burn deltas: burnHeld burns whatever $JAZZ FeeFlow already holds (Codex 11-28)
         deal(USDG, forwarder, 100_000e6);
@@ -108,7 +108,7 @@ contract JazzRevenueRouterFork is Test {
         address[] memory a = new address[](1);
         a[0] = USDG;
         vm.prank(bidder);
-        paid = IFeeFlowRT(FEE_FLOW).buy(a, bidder, e, block.timestamp + 60, type(uint256).max);
+        paid = IFeeFlowRT(FEE_FLOW).buy(a, bidder, e, vm.getBlockTimestamp() + 60, type(uint256).max);
     }
 
     function test_A_usdg_exactShares_seedGuard_noDustLost() public {
@@ -145,7 +145,7 @@ contract JazzRevenueRouterFork is Test {
         r.flush(USDG);
         uint256 held = r.heldForBasket(USDG);
         assertEq(held, 250e6 - SEED, "at the floor only the seed went");
-        vm.warp(block.timestamp + 10 days);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
         r.flush(USDG);
         assertEq(r.heldForBasket(USDG), held, "ten days at the floor release nothing");
         _bid(); // a bidder takes the seed: a new, live epoch
@@ -154,12 +154,12 @@ contract JazzRevenueRouterFork is Test {
         uint256 tranche = held * RELEASE / 10_000;
         assertEq(r.heldForBasket(USDG), held - tranche, "the restart after a long stall releases one tranche, not the backlog");
         assertEq(_bal(USDG, FEE_FLOW), tranche);
-        vm.warp(block.timestamp + 6 hours);
+        vm.warp(vm.getBlockTimestamp() + 6 hours);
         r.flush(USDG);
-        vm.warp(block.timestamp + 6 hours);
+        vm.warp(vm.getBlockTimestamp() + 6 hours);
         r.flush(USDG);
         assertEq(r.heldForBasket(USDG), held - tranche, "more flushes in the same epoch release nothing");
-        vm.warp(block.timestamp + 1 days); // nobody bought: the price reaches the floor
+        vm.warp(vm.getBlockTimestamp() + 1 days); // nobody bought: the price reaches the floor
         assertTrue(r.atFloor());
         r.flush(USDG);
         assertEq(r.heldForBasket(USDG), held - tranche, "at the floor with an unsold tranche >= seed: nothing more goes");
@@ -175,7 +175,7 @@ contract JazzRevenueRouterFork is Test {
         address[] memory a = new address[](1);
         a[0] = asset;
         vm.prank(bidder);
-        IFeeFlowRT(FEE_FLOW).buy(a, bidder, e, block.timestamp + 60, type(uint256).max);
+        IFeeFlowRT(FEE_FLOW).buy(a, bidder, e, vm.getBlockTimestamp() + 60, type(uint256).max);
     }
 
     /// Codex 11-28 (round 2, P1): a buyer who takes only ETH still starts a new epoch, but the USDG tranche is still in
@@ -215,7 +215,7 @@ contract JazzRevenueRouterFork is Test {
         IERC20RT(USDG).transfer(address(r), 20_000e6); // a 5,000 USDG basket share after a long stall
         r.flush(USDG); // at the floor: the seed only
         _bid();
-        vm.warp(block.timestamp + 12 hours + 1); // past the epoch's first half
+        vm.warp(vm.getBlockTimestamp() + 12 hours + 1); // past the epoch's first half
         r.flush(USDG);
         assertEq(r.heldForBasket(USDG), 5_000e6 - SEED, "nothing in the second half of an epoch");
         _bidOnly(address(0)); // a new epoch (nothing of ours in FeeFlow to block it)

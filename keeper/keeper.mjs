@@ -2,7 +2,8 @@
 // streams the stakers' share, pays the creator) and collects each vault's builder share. Both calls are permissionless:
 // anyone can run this, and a keeper only pays gas. Needs Node 18+ and Foundry's `cast` (it signs with cast).
 //
-//   STAKEKIT_KEY_FILE=~/keeper.json node keeper/keeper.mjs        (the file holds {"privateKey": "0x…"})
+//   STAKEKIT_KEYSTORE=~/keeper.keystore STAKEKIT_PASSWORD_FILE=~/keeper.pass node keeper/keeper.mjs
+//   (an encrypted Foundry keystore and its password file: cast signs with them, so the key never sits on a command line)
 //
 // Env: STAKEKIT_RPC (default Robinhood Chain), STAKEKIT_STATE (last-run times), STAKEKIT_LOG, HARVEST_EVERY_H (6),
 // BUILDER_EVERY_H (24), DRY=1 (read and log, send nothing). Every run is one pass; schedule it (cron every 30 min).
@@ -63,7 +64,7 @@ async function waiting(s) {
 // inner call, so a bare estimate may run settle without collecting anything. Gas on Robinhood Chain is a fraction of a cent.
 function send(key, to, sig, ...args) {
   if (DRY) return 'dry-run';
-  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--private-key', key, '--gas-limit', '900000', to, sig, ...args], {encoding: 'utf8', timeout: 180_000});
+  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--keystore', key.keystore, '--password-file', key.passwordFile, '--gas-limit', '900000', to, sig, ...args], {encoding: 'utf8', timeout: 180_000});
   if (!/status\s+1/.test(out)) throw Error(`${sig} on ${to} did not succeed: ${(out.match(/status\s+\S+.*|transactionHash\s+\S+/g) || [out.slice(0, 200)]).join(' ')}`);
   return out.split('\n').find(l => l.startsWith('transactionHash'))?.split(/\s+/)[1];
 }
@@ -105,14 +106,19 @@ async function routerDue(router) {
   return 'held USDG: a tranche for this live epoch';
 }
 
-const keyFile = process.env.STAKEKIT_KEY_FILE;
-if (!DRY && !keyFile) { console.error('Set STAKEKIT_KEY_FILE (or DRY=1).'); process.exit(1); }
-const key = DRY ? null : JSON.parse(readFileSync(keyFile.replace(/^~/, homedir()), 'utf8')).privateKey;
+// The signer: a keystore and its password file, both passed to cast as paths (never a raw key in argv, Codex 11-28).
+if (process.env.STAKEKIT_KEY_FILE) { console.error('STAKEKIT_KEY_FILE (a raw key) is no longer read: it would sit on cast\'s command line. Use STAKEKIT_KEYSTORE + STAKEKIT_PASSWORD_FILE.'); process.exit(1); }
+const home = f => f.replace(/^~/, homedir());
+if (!DRY && !(process.env.STAKEKIT_KEYSTORE && process.env.STAKEKIT_PASSWORD_FILE)) { console.error('Set STAKEKIT_KEYSTORE and STAKEKIT_PASSWORD_FILE (or DRY=1).'); process.exit(1); }
+const key = DRY ? null : {keystore: home(process.env.STAKEKIT_KEYSTORE), passwordFile: home(process.env.STAKEKIT_PASSWORD_FILE)};
+if (key && (!existsSync(key.keystore) || !existsSync(key.passwordFile))) { console.error('STAKEKIT_KEYSTORE or STAKEKIT_PASSWORD_FILE not found.'); process.exit(1); }
 const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {};
 const now = Date.now();
 let acted = 0;
+let listLen = 0;
 try {
   const list = await splitters();
+  listLen = list.length;
   for (const s of list) {
     const vault = addr(words(await call(s.splitter, '0xfbfa77cf'))[0]); // vault()
     const h = state[s.splitter] || {};
@@ -134,6 +140,9 @@ try {
     }
     state[s.splitter] = h;
   }
+} catch (e) { log(`error (factory pass): ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+// The flywheel runs in its own error boundary: a factory read or harvest failure never blocks it (Codex 11-28).
+try {
   for (const f of FLYWHEEL) {
     try { // one entry's failure never skips the others or the state write
       const h = state[f.splitter] || {};
@@ -146,6 +155,6 @@ try {
       if (why) { log(`flywheel harvest router ${f.router} (${why}) ${send(key, f.router, 'harvest()')}`); acted++; }
     } catch (e) { log(`flywheel ${f.splitter}:${f.router} skipped: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
   }
-  if (!acted) log(`idle: ${list.length} splitters${FLYWHEEL.length ? ` + ${FLYWHEEL.length} flywheel` : ''}`);
-} catch (e) { log(`error: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+  if (!acted) log(`idle: ${listLen} splitters${FLYWHEEL.length ? ` + ${FLYWHEEL.length} flywheel` : ''}`);
+} catch (e) { log(`error (flywheel): ${e.message.split('\n')[0]}`); process.exitCode = 1; }
 finally { if (!DRY) writeFileSync(STATE, JSON.stringify(state)); } // a dry run never marks anything done; a failure keeps what succeeded
