@@ -68,11 +68,13 @@ contract JazzLiveFork is Test {
         vm.stopPrank();
     }
 
+    address constant PAYEE_SPLIT = 0x9aD0d5F3aFc1920e0A702079B9c1E6920Ab648A8; // JazzPayeeSplit: 2906's part since the 73/20/7 switch
+
     function test_live_configuration() public view {
         assertEq(SPLITTER.vault(), address(VAULT));
         assertEq(SPLITTER.HOLDER_BPS(), 2000);
         assertEq(VAULT.builderBps(), 1000);
-        assertEq(SPLITTER.payee(), CITY);
+        assertTrue(SPLITTER.payee() == CITY || SPLITTER.payee() == PAYEE_SPLIT);
         assertEq(VAULT.staked(TIMED), 0, "the retired timed wrapper holds no stake");
     }
 
@@ -80,7 +82,8 @@ contract JazzLiveFork is Test {
     function test_live_harvestSplitsExactly() public {
         uint256 r0 = SPLITTER.received(USDG);
         uint256 h0 = SPLITTER.toHolders(USDG);
-        uint256 city0 = _usdg(CITY);
+        address payee = SPLITTER.payee(); // 2906, then JazzPayeeSplit once the 73/20/7 switch is signed
+        uint256 payee0 = _usdg(payee);
         uint256 inc0 = VAULT.income(1);
         uint256 bo0 = VAULT.builderOwed(1) + VAULT.builderPaid(1);
         (,, uint256 waiting,) = SPLITTER.pending();
@@ -90,7 +93,7 @@ contract JazzLiveFork is Test {
         uint256 holders = SPLITTER.toHolders(USDG) - h0;
         assertEq(gross, waiting, "harvest takes exactly what Pons credited");
         assertEq(holders, gross * 2000 / 10_000);
-        assertEq(_usdg(CITY) - city0, gross - holders, "the payee gets the rest in the same transaction");
+        assertEq(_usdg(payee) - payee0, gross - holders, "the payee gets the rest in the same transaction");
         uint256 vIn = VAULT.income(1) - inc0;
         uint256 cut = VAULT.builderOwed(1) + VAULT.builderPaid(1) - bo0;
         assertEq(vIn, holders);
