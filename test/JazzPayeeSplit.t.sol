@@ -77,19 +77,32 @@ contract WethP is TokenP {
 
 contract VaultP { function sync() external {} }
 
+/// The splitter's payee rule, alone: only the payee can move it.
+contract SplitterP {
+    address public payee;
+    constructor(address p) { payee = p; }
+    function adopt(address p) external { payee = p; }
+    function setPayee(address to) external {
+        require(msg.sender == payee && to != address(0), "Splitter: payee");
+        payee = to;
+    }
+}
+
 contract JazzPayeeSplitTest is Test {
     address city = makeAddr("city");
     address cats = makeAddr("cats");
     address anyone = makeAddr("anyone");
     JazzPayeeSplit s;
     TokenP t;
+    SplitterP fees;
 
     event Pushed(address indexed asset, uint256 amount, uint256 city, uint256 cats);
     event Paid(address indexed to, address indexed asset, uint256 amount);
     event Unpaid(address indexed to, address indexed asset, uint256 amount);
 
     function setUp() public {
-        s = new JazzPayeeSplit(city, cats);
+        fees = new SplitterP(city);
+        s = new JazzPayeeSplit(city, cats, address(fees));
         t = new TokenP();
     }
 
@@ -106,11 +119,15 @@ contract JazzPayeeSplitTest is Test {
 
     function test_constructorRefusesBadWallets() public {
         vm.expectRevert("Split: wallets");
-        new JazzPayeeSplit(address(0), cats);
+        new JazzPayeeSplit(address(0), cats, address(fees));
         vm.expectRevert("Split: wallets");
-        new JazzPayeeSplit(city, address(0));
+        new JazzPayeeSplit(city, address(0), address(fees));
         vm.expectRevert("Split: wallets");
-        new JazzPayeeSplit(city, city);
+        new JazzPayeeSplit(city, city, address(fees));
+        vm.expectRevert("Split: splitter");
+        new JazzPayeeSplit(city, cats, address(0));
+        vm.expectRevert("Split: splitter");
+        new JazzPayeeSplit(city, cats, anyone);
     }
 
     function test_push_byAnyone_splitsAndLeavesNothing() public {
@@ -246,7 +263,7 @@ contract JazzPayeeSplitTest is Test {
 
     function test_ethWalletThatRefuses_staysOwed_otherPaid() public {
         WalletP w = new WalletP();
-        JazzPayeeSplit s2 = new JazzPayeeSplit(city, address(w));
+        JazzPayeeSplit s2 = new JazzPayeeSplit(city, address(w), address(fees));
         w.set(false);
         vm.deal(address(s2), 1 ether);
         s2.pushETH();
@@ -280,7 +297,7 @@ contract JazzPayeeSplitTest is Test {
         assertEq(r.balanceOf(cats), 7e6);
 
         ReenterWalletP w = new ReenterWalletP();
-        JazzPayeeSplit s2 = new JazzPayeeSplit(address(w), cats);
+        JazzPayeeSplit s2 = new JazzPayeeSplit(address(w), cats, address(fees));
         vm.deal(address(s2), 1 ether);
         s2.pushETH();
         assertTrue(w.blocked());
@@ -338,8 +355,53 @@ contract JazzPayeeSplitTest is Test {
         assertEq(s.cityOwed(address(t)) + s.catsOwed(address(t)), 0);
     }
 
+    /// The one power, and who has it: the City wallet, through this contract, over the splitter's later payments only.
+    function test_movePayee_onlyTheCity_onlyTheSplittersLaterFees() public {
+        vm.prank(city);
+        fees.setPayee(address(s)); // the switch
+        t.mint(address(s), 80e6);
+        address[4] memory who = [cats, anyone, address(this), address(fees)];
+        for (uint256 i; i < who.length; i++) {
+            vm.prank(who[i]);
+            vm.expectRevert("Split: City only");
+            s.movePayee(who[i]);
+        }
+        vm.prank(city);
+        vm.expectRevert("Splitter: payee"); // the splitter's own rule: never to nobody
+        s.movePayee(address(0));
+        assertEq(fees.payee(), address(s));
+
+        vm.prank(city);
+        s.movePayee(anyone);
+        assertEq(fees.payee(), anyone);
+        assertEq(t.balanceOf(address(s)), 80e6, "what had arrived is still here");
+        s.push(address(t));
+        assertEq(t.balanceOf(city), 73e6, "and is split as before");
+        assertEq(t.balanceOf(cats), 7e6);
+        assertEq(t.balanceOf(anyone), 0);
+
+        vm.prank(city);
+        vm.expectRevert("Splitter: payee"); // no longer the payee: the power is gone with it
+        s.movePayee(city);
+    }
+
+    /// Moving the payee works while a payment is failing, and takes nothing that is owed.
+    function test_movePayee_whileCatsAreFrozen_keepsWhatTheyAreOwed() public {
+        fees.adopt(address(s));
+        t.freeze(cats, true);
+        t.mint(address(s), 80e6);
+        s.push(address(t));
+        vm.prank(city);
+        s.movePayee(city);
+        assertEq(s.catsOwed(address(t)), 7e6);
+        assertEq(t.balanceOf(address(s)), 7e6);
+        t.freeze(cats, false);
+        s.push(address(t));
+        assertEq(t.balanceOf(cats), 7e6);
+    }
+
     function test_noOwnerNoWayOut() public {
-        string[8] memory sigs = ["owner()", "setPayee(address)", "movePayee(address)", "withdraw(address)", "setLegs(address,address)",
+        string[7] memory sigs = ["owner()", "setPayee(address)", "withdraw(address)", "setLegs(address,address)",
             "transferOwnership(address)", "upgradeTo(address)", "execute(address,uint256,bytes)"];
         for (uint256 i; i < sigs.length; i++) {
             vm.prank(city);

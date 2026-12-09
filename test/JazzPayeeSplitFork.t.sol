@@ -53,7 +53,7 @@ contract JazzPayeeSplitForkTest is Test {
         if (block.chainid != 4663) vm.skip(true);
         // Robinhood Chain's own rules: the City wallet carries 7702 delegation code, which only runs from Prague on
         IVmEvm(address(vm)).setEvmVersion("prague");
-        split = new JazzPayeeSplit(CITY, CATS);
+        split = new JazzPayeeSplit(CITY, CATS, address(SPLITTER));
         SPLITTER.harvest(); // start from a clean splitter: whatever is waiting now goes to the live payee first
     }
 
@@ -188,16 +188,33 @@ contract JazzPayeeSplitForkTest is Test {
         assertEq(address(split).balance, 0);
     }
 
-    /// The splitter's own rules hold after the switch: only its payee could move it, and the new payee never can.
-    function test_fork_afterTheSwitch_nobodyCanMoveIt() public {
+    /// The splitter's own rules hold after the switch: nobody can move the payee directly, and only 2906 can through the split.
+    function test_fork_afterTheSwitch_only2906MovesIt() public {
         _switch();
         address[3] memory who = [CITY, CATS, anyone];
         for (uint256 i; i < who.length; i++) {
             vm.prank(who[i]);
             vm.expectRevert("Splitter: payee");
             SPLITTER.setPayee(who[i]);
+            if (who[i] == CITY) continue;
+            vm.prank(who[i]);
+            vm.expectRevert("Split: City only");
+            split.movePayee(who[i]);
         }
         assertEq(SPLITTER.payee(), address(split));
+
+        // a fee already in the split stays 73 / 7; a fee after the move goes where 2906 pointed it
+        _fee(USDG, 100e6);
+        SPLITTER.harvest();
+        vm.prank(CITY);
+        split.movePayee(CITY);
+        assertEq(SPLITTER.payee(), CITY);
+        Legs memory b = _bal(USDG);
+        split.push(USDG);
+        Legs memory a = _bal(USDG);
+        assertEq(a.city - b.city, 73e6);
+        assertEq(a.cats - b.cats, 7e6);
+        _old(USDG, 100e6); // back to 20 / 80
     }
 
     function test_fork_nothingWaiting_isANoOp() public {

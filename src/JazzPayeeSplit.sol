@@ -6,18 +6,23 @@ interface IERC20P {
     function transfer(address, uint256) external returns (bool);
 }
 
+interface ISplitterP {
+    function setPayee(address to) external;
+}
+
 /// @title JazzPayeeSplit
 /// @notice The payee of $JAZZ's creator-fee splitter (KB 12-09: the City's 80% becomes 73% City and 7% Cats). The splitter
 /// sends stakers their 20% first, unchanged, and pays the other 80% here. This contract passes everything it receives to
 /// two fixed wallets: 91.25% to the City wallet (73% of the fee) and 8.75% to the wallet that pays Cats for their work (7%
 /// of the fee). Anyone can call `push`.
 ///
-/// No owner, no upgrade, no pause. Both wallets and both shares are fixed when it is made. It has no function that could
-/// point the splitter anywhere else, so making it the payee is permanent.
+/// No owner, no upgrade, no pause. Both wallets and both shares are fixed when it is made, and nobody can move what has
+/// arrived anywhere else. The City wallet keeps one power, the one it has today as the splitter's payee: `movePayee` points
+/// the splitter's later payments at another address. It is there so a lost or leaked wallet key is never permanent.
 ///
 /// A payment that fails (a wallet that refuses ETH, a token that blocks an address) stays owed to that wallet and is
-/// tried again on the next push; the other wallet is still paid. Outbound calls: the token's `transfer`, and plain ETH
-/// sends to the two wallets.
+/// tried again on the next push; the other wallet is still paid. Outbound calls: the token's `transfer`, plain ETH sends to
+/// the two wallets, and the splitter's `setPayee`.
 contract JazzPayeeSplit {
     uint256 internal constant BPS = 10_000;
     /// @notice Shares of what arrives here, in hundredths of a percent. Rounding goes to the City.
@@ -29,6 +34,8 @@ contract JazzPayeeSplit {
     address public immutable CITY;
     /// @notice The wallet that pays Cats for their work: 8.75% of what arrives (7% of the creator fee).
     address public immutable CATS;
+    /// @notice The creator-fee splitter this contract is the payee of.
+    address public immutable SPLITTER;
 
     /// @notice Split but not yet paid, per asset (address(0) for ETH): only ever nonzero after a payment failed.
     mapping(address => uint256) public cityOwed;
@@ -47,10 +54,12 @@ contract JazzPayeeSplit {
         _entered = 0;
     }
 
-    constructor(address city, address cats) {
+    constructor(address city, address cats, address splitter) {
         require(city != address(0) && cats != address(0) && city != cats, "Split: wallets");
+        require(splitter.code.length != 0, "Split: splitter");
         CITY = city;
         CATS = cats;
+        SPLITTER = splitter;
     }
 
     receive() external payable {}
@@ -63,6 +72,14 @@ contract JazzPayeeSplit {
     /// @notice Sends all the ETH held here to the two wallets. Anyone, any time; nothing held is a no-op.
     function pushETH() external guarded {
         _push(ETH, address(this).balance);
+    }
+
+    /// @notice Points the splitter's 80% at `to` from now on, so this contract stops being its payee. Only the City wallet
+    /// can call it. What is already here is still pushed by the same two shares; fees the splitter has not harvested yet go
+    /// to `to`.
+    function movePayee(address to) external {
+        require(msg.sender == CITY, "Split: City only");
+        ISplitterP(SPLITTER).setPayee(to);
     }
 
     function _push(address asset, uint256 held) private {
