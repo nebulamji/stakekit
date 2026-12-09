@@ -82,5 +82,22 @@
     "sourcify": "match",
     "supersedes": "JazzFlywheelSplitter v2 0xaC9e6025b92DBB02EC0251dd8c72587de7ea35be (never the fee recipient)",
     "feeRecipientSwitch": "pending: after Pons executes the filed takeover + one confirm, 2906 calls factory 0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e transferCreatorFeeRecipient($JAZZ, this)"
+  },
+  "JazzPayeeSplit": {
+    "address": "0x9aD0d5F3aFc1920e0A702079B9c1E6920Ab648A8",
+    "tx": "0x0e093e78c128b9b7695fe9db4ee3a101aa3e361820087ee3739419d1d05c582e",
+    "block": 134244367,
+    "source": "e7c37730311310c0d07a7f5cd9fbc7f213383f2f",
+    "legsBps": {
+      "city2906": 9125,
+      "catsPayWallet": 875
+    },
+    "city": "0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906",
+    "cats": "0x7fe58713770D6fa2999bc7bCd9255e7a4556B09B",
+    "splitter": "0x6cF1456958a7853b4E9114e08b723745fCD857A2",
+    "codehash": "0x18db453ba64114e43e5d0c05e0b44aaf0159253e1795daa6a6756257d6d804d0",
+    "rules": "The payee of $JAZZ's StakeSplitterV2: its 80% becomes 73% City / 7% Cats' pay wallet. push(token) and pushETH() are open to anyone; no owner; only the City wallet can movePayee",
+    "sourcify": "match",
+    "payeeSwitch": "pending: 2906 calls setPayee(this) on 0x6cF1456958a7853b4E9114e08b723745fCD857A2"
   }
 }

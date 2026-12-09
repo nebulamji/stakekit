@@ -68,11 +68,13 @@ contract JazzLiveFork is Test {
         vm.stopPrank();
     }
 
+    address constant PAYEE_SPLIT = 0x9aD0d5F3aFc1920e0A702079B9c1E6920Ab648A8; // JazzPayeeSplit: 2906's part since the 73/20/7 switch
+
     function test_live_configuration() public view {
         assertEq(SPLITTER.vault(), address(VAULT));
         assertEq(SPLITTER.HOLDER_BPS(), 2000);
         assertEq(VAULT.builderBps(), 1000);
-        assertEq(SPLITTER.payee(), CITY);
+        assertTrue(SPLITTER.payee() == CITY || SPLITTER.payee() == PAYEE_SPLIT);
         assertEq(VAULT.staked(TIMED), 0, "the retired timed wrapper holds no stake");
     }
 
