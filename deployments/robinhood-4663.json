@@ -197,7 +197,8 @@
   },
   "jazzCreatorFeeRoute": {
     "readAtBlock": 137565839,
-    "recipient": "0x6cF1456958a7853b4E9114e08b723745fCD857A2 (StakeSplitterV2)",
+    "recipient": "0x6cF1456958a7853b4E9114e08b723745fCD857A2",
+    "recipientContract": "StakeSplitterV2",
     "stakingVault": {
       "address": "0x0E96f2514d87B7B48BE2E4ae506A9dc274B5183d",
       "bps": 2000

@@ -10,10 +10,11 @@ $JAZZ is `0x1f243c6638a6BEcd787f326b240227687A3835Bc`.
 2. **That address is a StakeSplitterV2** ([source](../src/StakeSplitterV2.sol), [verified contract](https://repo.sourcify.dev/4663/0x6cF1456958a7853b4E9114e08b723745fCD857A2)). It splits every fee that arrives:
    - **20%** (`HOLDER_BPS()` = 2000) to the $JAZZ staking vault `0x0E96f2514d87B7B48BE2E4ae506A9dc274B5183d` (`vault()`).
    - **80%** to its payee, the City wallet `0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906` (`payee()`).
-   - It has no owner and no upgrade. `HOLDER_BPS` is immutable. The only change anyone can make is the payee moving its own 80% part (`setPayee`). Nobody can move the vault's 20%.
+   - It has no owner and no upgrade. `HOLDER_BPS` is immutable, so 20% of every fee this splitter receives goes to the vault, and nobody can change that. The payee can move its own 80% part (`setPayee`).
+   - Which address receives $JAZZ's fees is set in Pons, not in this splitter. Pons's owner `0x263ed295dAFaE1d9AAdD6E56c4B6F9f38eE019Dd` can change it after a timelock. That's why step 1 of the checks below reads it first.
 3. **The staking vault pays 10% of what it receives to its builder.** `builder()` reads StakeFeeRouter `0xA9Eb5e076910915Adf8F4121eBaA7C8EE0bA0298`, and `builderBps()` reads 1000. StakeFeeRouter splits each builder share 70% New Jazz City, 20% the coin's bringer, 10% QHooks.
    - For $JAZZ's vault, `bringerOf(vault)` reads the City wallet `0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906`. It's set once and can't be replaced. New Jazz City's 70% also goes to the City wallet (`NJC()`). So the City wallet gets 90% of the builder share.
-   - QHooks' 10% accrues in the router (`qhooksOwed`) until QHooks' wallet is set. `qhooks()` reads `0x0000000000000000000000000000000000000000`.
+   - QHooks' 10% accrues in the router (`qhooksOwed`). Once New Jazz City names QHooks' wallet, anyone can pay out what has accrued (`payQhooks`). Today `qhooks()` reads `0x0000000000000000000000000000000000000000`.
 
 The splitter was made by StakeKitV3 `0xF13723d3Bd3455a8A0Bc240f23295564f858bA86` in tx `0x5aeb84b3c90fa65a8ed0d36aa7a8b0b0ed4978f89fe0b8e767bb131f4ab2e17d` (block 121995666). The same tx made the staking vault.
 
@@ -35,7 +36,7 @@ The full records, with deploy txs and runtime codehashes, are in [`deployments/r
 
 These use [Foundry](https://book.getfoundry.sh/)'s `cast`. Any Robinhood Chain RPC works.
 
-They read the latest block, so they show the route as it stands when you run them. If `payee()` no longer reads `0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906`, the payee switch in the table above has happened since this snapshot. To read the snapshot itself, add `--block 137565839` and use an RPC that serves historical state; the public RPC below doesn't.
+They read the latest block, so they show the route as it stands when you run them. Step 1 checks that Pons still pays the splitter on this page; if it doesn't, the rest describes a route that is no longer live. If `payee()` reads JazzPayeeSplit `0x9aD0d5F3aFc1920e0A702079B9c1E6920Ab648A8`, the payee switch in the table above has happened since this snapshot. Any other new payee means the route changed in some other way. To read the snapshot itself, add `--block 137565839` and use an RPC that serves historical state; the public RPC below doesn't.
 
 ```sh
 RPC=https://rpc.mainnet.chain.robinhood.com
@@ -44,8 +45,11 @@ SPLITTER=0x6cF1456958a7853b4E9114e08b723745fCD857A2
 VAULT=0x0E96f2514d87B7B48BE2E4ae506A9dc274B5183d
 
 # 1. Who receives $JAZZ creator fees? The 4th 32-byte word is the recipient.
-cast call 0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e "getLaunchedToken(address)" $JAZZ --rpc-url $RPC \
-  | cut -c 3- | fold -w 64 | sed -n 4p
+RECIPIENT=0x$(cast call 0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e "getLaunchedToken(address)" $JAZZ --rpc-url $RPC \
+  | cut -c 3- | fold -w 64 | sed -n 4p | cut -c 25-)
+echo $RECIPIENT   # 0x6cf1456958a7853b4e9114e08b723745fcd857a2
+[ "$RECIPIENT" = "$(echo $SPLITTER | tr 'A-F' 'a-f')" ] && echo "Pons pays the splitter on this page" \
+  || echo "STOP: the recipient changed since this snapshot; the reads below describe the old route"
 
 # 2. How the splitter shares each fee.
 cast call $SPLITTER "HOLDER_BPS()(uint16)" --rpc-url $RPC   # 2000 = 20% to the vault
@@ -62,7 +66,10 @@ cast call 0xA9Eb5e076910915Adf8F4121eBaA7C8EE0bA0298 "qhooks()(address)" --rpc-u
 
 # 4. The pending payee switch: what JazzPayeeSplit is bound to, and whether it is the payee yet.
 cast call 0x9aD0d5F3aFc1920e0A702079B9c1E6920Ab648A8 "SPLITTER()(address)" --rpc-url $RPC  # 0x6cF1456958a7853b4E9114e08b723745fCD857A2
-cast call $SPLITTER "payee()(address)" --rpc-url $RPC       # 0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906 until setPayee runs
+cast call $SPLITTER "payee()(address)" --rpc-url $RPC
+#   0x0C0B48Beba6c89CE591b0092B1F5EA83481D2906: no switch yet (the City wallet)
+#   0x9aD0d5F3aFc1920e0A702079B9c1E6920Ab648A8: the switch to JazzPayeeSplit happened
+#   any other address: the route changed some other way; re-read everything
 
 # 5. Source: the verified source on Sourcify and this repo's file should print the same sha256.
 #    Run from the repo root.
