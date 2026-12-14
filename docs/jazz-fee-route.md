@@ -48,8 +48,9 @@ VAULT=0x0E96f2514d87B7B48BE2E4ae506A9dc274B5183d
 RECIPIENT=0x$(cast call 0x7eD598BcEf8bd9Edd8C97A195C6d13f40801EC7e "getLaunchedToken(address)" $JAZZ --rpc-url $RPC \
   | cut -c 3- | fold -w 64 | sed -n 4p | cut -c 25-)
 echo $RECIPIENT   # 0x6cf1456958a7853b4e9114e08b723745fcd857a2
-[ "$RECIPIENT" = "$(echo $SPLITTER | tr 'A-F' 'a-f')" ] && echo "Pons pays the splitter on this page" \
-  || echo "STOP: the recipient changed since this snapshot; the reads below describe the old route"
+if [ ${#RECIPIENT} -ne 42 ]; then echo "READ ERROR: the RPC gave no recipient; nothing was checked, so try again or use another Robinhood Chain RPC"
+elif [ "$RECIPIENT" = "$(echo $SPLITTER | tr 'A-F' 'a-f')" ]; then echo "Pons pays the splitter on this page"
+else echo "STOP: the recipient changed since this snapshot; the reads below describe the old route"; fi
 
 # 2. How the splitter shares each fee.
 cast call $SPLITTER "HOLDER_BPS()(uint16)" --rpc-url $RPC   # 2000 = 20% to the vault
