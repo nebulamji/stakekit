@@ -99,23 +99,23 @@ contract JazzFeeFlowLiveAuctionFork is Test {
         _deposit(0.01e6); // the seed
         (uint256 seedPaid,) = _bid();
         assertEq(seedPaid, 1_000e18);
-        // Day 1: 95 USDG in; a bidder takes it once the price falls to its value. At today's ≈$0.0000713 a $JAZZ,
-        // 95 USDG ≈ 1.33M $JAZZ, above the 1M start, so it clears at the start price.
+        // Day 1: 95 USDG in. Test input: 1 $JAZZ = 0.0000713 USDG (a rate assumed for this test, not a quote), so the
+        // basket equals ≈1.33M $JAZZ, above the 1M start, and it clears at the start price.
         _deposit(95e6);
         (uint256 p1,) = _bid();
         emit log_named_uint("day 1: 95 USDG cleared for $JAZZ (18dp)", p1);
         assertEq(p1, 1_000_000e18);
-        // Day 2: next start = 2M; a bidder waits for ≈1.33M (fair value), about 8 h into the 24 h decay.
+        // Day 2: next start = 2M; at the same test rate a bidder waits for ≈1.33M, about 8 h into the 24 h decay.
         _deposit(95e6);
-        uint256 fairWei = 1_332_000e18;
+        uint256 basketWei = 1_332_000e18;
         (, uint256 init2,) = FF.getSlot0();
         assertEq(init2, 2_000_000e18);
-        uint256 wait = (init2 - fairWei) * 1 days / (init2 - FF.FLOOR_PRICE());
+        uint256 wait = (init2 - basketWei) * 1 days / (init2 - FF.FLOOR_PRICE());
         vm.warp(block.timestamp + wait);
         (uint256 p2,) = _bid();
         emit log_named_uint("day 2: 95 USDG cleared for $JAZZ (18dp)", p2);
         emit log_named_uint("day 2: seconds the bidder waited", wait);
-        assertApproxEqRel(p2, fairWei, 0.001e18, "clears near the basket's value");
+        assertApproxEqRel(p2, basketWei, 0.001e18, "clears near the basket's value");
         emit log_named_uint("total burned over seed + 2 days (18dp)", FF.totalBurned());
     }
 }

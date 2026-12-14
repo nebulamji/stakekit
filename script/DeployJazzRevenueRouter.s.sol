@@ -14,7 +14,7 @@ abstract contract RouterLegs is Script {
     address constant FEE_FLOW = 0x338363c90595b8a35539c5F232108Cb4090f0d8e; // the burn leg
     address constant SEASON_POOL = 0x9b35A148B9441Bd54c986c4B9e16ddA1715C2933;
     address constant GAS = 0xf1c125d79CC03140659AB1b91cF40738C8ba8158; // JazzGasForwarder
-    address constant COMPUTE = 0xFf122DFEC6029510aA36996ec6f5A67c84d75bDB; // house v2 (Cat compute), USDG/ETH only
+    address constant COMPUTE = 0xFf122DFEC6029510aA36996ec6f5A67c84d75bDB; // Cat compute wallet, USDG/ETH only
     address constant JAZZ = 0x1f243c6638a6BEcd787f326b240227687A3835Bc;
     address constant USDG = 0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168;
     address constant WETH = 0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73; // the live splitter's weth()
