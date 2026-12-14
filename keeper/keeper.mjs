@@ -2,10 +2,16 @@
 // streams the stakers' share, pays the creator) and collects each vault's builder share. Both calls are permissionless:
 // anyone can run this, and a keeper only pays gas. Needs Node 18+ and Foundry's `cast` (it signs with cast).
 //
-//   STAKEKIT_KEY_FILE=~/keeper.json node keeper/keeper.mjs        (the file holds {"privateKey": "0x…"})
+//   STAKEKIT_KEYSTORE=~/keeper.keystore STAKEKIT_PASSWORD_FILE=~/keeper.pass node keeper/keeper.mjs
+//   (an encrypted Foundry keystore and its password file: cast signs with them, so the key never sits on a command line)
 //
 // Env: STAKEKIT_RPC (default Robinhood Chain), STAKEKIT_STATE (last-run times), STAKEKIT_LOG, HARVEST_EVERY_H (6),
 // BUILDER_EVERY_H (24), DRY=1 (read and log, send nothing). Every run is one pass; schedule it (cron every 30 min).
+// FLYWHEEL=<splitter>:<router>[,…] adds $JAZZ's flywheel (JazzRevenueRouter config A): a StakeSplitterV2 deployed
+// directly (not through a factory, so not discovered above) whose 20% goes to the router. Each pass harvests the splitter
+// when fees wait for it, then calls the router's harvest() when it holds new funds, or holds USDG for the auction while
+// FeeFlow runs a live epoch it hasn't released a tranche into yet (so held USDG goes out after an auction restarts even
+// with no new fees). The router's sync() is a no-op on purpose: the splitter's harvest never depends on the router.
 import {execFileSync} from 'node:child_process';
 import {readFileSync, writeFileSync, appendFileSync, existsSync} from 'node:fs';
 import {homedir} from 'node:os';
@@ -58,19 +64,61 @@ async function waiting(s) {
 // inner call, so a bare estimate may run settle without collecting anything. Gas on Robinhood Chain is a fraction of a cent.
 function send(key, to, sig, ...args) {
   if (DRY) return 'dry-run';
-  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--private-key', key, '--gas-limit', '900000', to, sig, ...args], {encoding: 'utf8', timeout: 180_000});
+  const out = execFileSync('cast', ['send', '--rpc-url', RPC, '--keystore', key.keystore, '--password-file', key.passwordFile, '--gas-limit', '900000', to, sig, ...args], {encoding: 'utf8', timeout: 180_000});
   if (!/status\s+1/.test(out)) throw Error(`${sig} on ${to} did not succeed: ${(out.match(/status\s+\S+.*|transactionHash\s+\S+/g) || [out.slice(0, 200)]).join(' ')}`);
   return out.split('\n').find(l => l.startsWith('transactionHash'))?.split(/\s+/)[1];
 }
 
-const keyFile = process.env.STAKEKIT_KEY_FILE;
-if (!DRY && !keyFile) { console.error('Set STAKEKIT_KEY_FILE (or DRY=1).'); process.exit(1); }
-const key = DRY ? null : JSON.parse(readFileSync(keyFile.replace(/^~/, homedir()), 'utf8')).privateKey;
+const FLYWHEEL = (process.env.FLYWHEEL || '').split(',').filter(Boolean).map(p => {
+  const [splitter, router] = p.split(':').map(x => x.trim().toLowerCase());
+  if (!/^0x[0-9a-f]{40}$/.test(splitter || '') || !/^0x[0-9a-f]{40}$/.test(router || '')) throw Error(`FLYWHEEL entry "${p}": want <splitter>:<router>`);
+  return {splitter, router};
+});
+const ETH = '0x0000000000000000000000000000000000000000';
+const balanceOf = async (token, who) => token === ETH ? BigInt(await eth('eth_getBalance', [who, 'latest'])) : words(await call(token, '0x70a08231' + padA(who)))[0] ?? 0n;
+
+// Why the router should run now, or null. It mirrors the router's own rules so a pass never pays for a no-op:
+// new funds above what it holds for the auction; at the floor, a top-up (FeeFlow holds less USDG than floorTarget(held));
+// in a live epoch, a tranche the router would release (no tranche yet this epoch, the first half of the epoch, and a buy
+// has taken the router's last deposit).
+async function routerDue(router) {
+  const usdg = addr(words(await call(router, '0xf5b91b7b'))[0]), jazz = addr(words(await call(router, '0x1fc97f07'))[0]);
+  for (const t of [usdg, jazz, ETH]) {
+    const held = words(await call(router, '0x3fff2375' + padA(t)))[0] ?? 0n; // heldForBasket(t)
+    if ((await balanceOf(t, router)) > held) return `new ${t === ETH ? 'ETH' : t === usdg ? 'USDG' : '$JAZZ'}`;
+  }
+  const held = words(await call(router, '0x3fff2375' + padA(usdg)))[0] ?? 0n;
+  if (held === 0n) return null;
+  const ff = addr(words(await call(router, '0xac89b56b'))[0]);
+  const ffUsdg = await balanceOf(usdg, ff);
+  if ((words(await call(router, '0xda307ae0'))[0] ?? 1n) !== 0n) { // atFloor()
+    const target = words(await call(router, '0xbdaa0254' + pad(held)))[0] ?? 0n; // floorTarget(held)
+    return ffUsdg < target ? 'restart basket top-up at the floor' : null;
+  }
+  const [epoch, , start] = words(await call(ff, '0xc9ae5e0c')); // getSlot0(): epochId, initPrice, startTime
+  const released = words(await call(router, '0xbbeca674' + padA(usdg)))[0] ?? 0n; // releasedEpoch(USDG) = epochId + 1
+  if (released === epoch + 1n) return null;
+  const period = words(await call(ff, '0x9c511ad4'))[0] ?? 0n; // EPOCH_PERIOD()
+  const nowS = BigInt((await eth('eth_getBlockByNumber', ['latest', false])).timestamp); // chain time, as the router sees it
+  if (nowS - start > period / 2n) return null; // second half: the router won't release
+  const after = words(await call(router, '0xc03b0ced' + padA(usdg)))[0] ?? 0n; // afterDeposit(USDG)
+  if (after !== 0n && ffUsdg >= after) return null; // its last deposit is still there (a partial purchase)
+  return 'held USDG: a tranche for this live epoch';
+}
+
+// The signer: a keystore and its password file, both passed to cast as paths (never a raw key in argv, Codex 11-28).
+if (process.env.STAKEKIT_KEY_FILE) { console.error('STAKEKIT_KEY_FILE (a raw key) is no longer read: it would sit on cast\'s command line. Use STAKEKIT_KEYSTORE + STAKEKIT_PASSWORD_FILE.'); process.exit(1); }
+const home = f => f.replace(/^~/, homedir());
+if (!DRY && !(process.env.STAKEKIT_KEYSTORE && process.env.STAKEKIT_PASSWORD_FILE)) { console.error('Set STAKEKIT_KEYSTORE and STAKEKIT_PASSWORD_FILE (or DRY=1).'); process.exit(1); }
+const key = DRY ? null : {keystore: home(process.env.STAKEKIT_KEYSTORE), passwordFile: home(process.env.STAKEKIT_PASSWORD_FILE)};
+if (key && (!existsSync(key.keystore) || !existsSync(key.passwordFile))) { console.error('STAKEKIT_KEYSTORE or STAKEKIT_PASSWORD_FILE not found.'); process.exit(1); }
 const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, 'utf8')) : {};
 const now = Date.now();
 let acted = 0;
+let listLen = 0;
 try {
   const list = await splitters();
+  listLen = list.length;
   for (const s of list) {
     const vault = addr(words(await call(s.splitter, '0xfbfa77cf'))[0]); // vault()
     const h = state[s.splitter] || {};
@@ -92,6 +140,30 @@ try {
     }
     state[s.splitter] = h;
   }
-  if (!acted) log(`idle: ${list.length} splitters`);
-  if (!DRY) writeFileSync(STATE, JSON.stringify(state)); // a dry run never marks anything done
-} catch (e) { log(`error: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+} catch (e) { log(`error (factory pass): ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+// The flywheel runs in its own error boundary: a factory read or harvest failure never blocks it (Codex 11-28).
+try {
+  for (const f of FLYWHEEL) {
+    // three separate boundaries: the splitter, the router and the burn never block one another (Codex 11-28)
+    try {
+      const h = state[f.splitter] || {};
+      if (now - (h.harvest || 0) >= HARVEST_MS && (await waiting({ver: 'v2', splitter: f.splitter})) > 0n) {
+        log(`flywheel harvest splitter ${f.splitter} ${send(key, f.splitter, 'harvest()')}`);
+        h.harvest = now; acted++;
+      }
+      state[f.splitter] = h;
+    } catch (e) { log(`flywheel splitter ${f.splitter} failed: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+    try {
+      const why = await routerDue(f.router);
+      if (why) { log(`flywheel harvest router ${f.router} (${why}) ${send(key, f.router, 'harvest()')}`); acted++; }
+    } catch (e) { log(`flywheel router ${f.router} failed: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+    try {
+      // the router's flush tries FeeFlow.burnHeld() and carries on if it fails (so USDG still moves); $JAZZ left in
+      // FeeFlow is never auctioned (JazzNotForSale), so retry the burn here whenever FeeFlow holds any
+      const ff = addr(words(await call(f.router, '0xac89b56b'))[0]), jazz = addr(words(await call(f.router, '0x1fc97f07'))[0]);
+      if ((await balanceOf(jazz, ff)) > 0n) { log(`flywheel burnHeld ${ff} ${send(key, ff, 'burnHeld()')}`); acted++; }
+    } catch (e) { log(`flywheel burn retry failed: ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+  }
+  if (!acted) log(`idle: ${listLen} splitters${FLYWHEEL.length ? ` + ${FLYWHEEL.length} flywheel` : ''}`);
+} catch (e) { log(`error (flywheel): ${e.message.split('\n')[0]}`); process.exitCode = 1; }
+finally { if (!DRY) writeFileSync(STATE, JSON.stringify(state)); } // a dry run never marks anything done; a failure keeps what succeeded
