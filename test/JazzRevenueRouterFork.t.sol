@@ -58,7 +58,7 @@ contract JazzRevenueRouterFork is Test {
         if (t < SEED) t = SEED;
         if (t > MAX_TRANCHE) t = MAX_TRANCHE;
     }
-    // Cat compute (laptop 11-28 04:0xZ): house v2, which pays the house Cats' Orbio/Texel/BrainChain costs. USDG/ETH only.
+    // Cat compute wallet, which pays the house Cats' compute costs. USDG/ETH only.
     address constant compute = 0xFf122DFEC6029510aA36996ec6f5A67c84d75bDB;
     address bidder = makeAddr("outsideBidder");
     address forwarder = makeAddr("feeArrival");
